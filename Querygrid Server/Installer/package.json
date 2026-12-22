@@ -1,0 +1,55 @@
+{
+  "name": "querygrid-installer",
+  "displayName": "QueryGrid Server",
+  "version": "27.1.0",
+  "main": "./src/main/main.js",
+  "scripts": {
+    "dev": "vite",
+    "electron-dev": "wait-on http://localhost:5173 && electron .",
+    "start": "concurrently \"npm run dev\" \"npm run electron-dev\"",
+    "build": "vite build",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
+    "dist:mac": "npm run build && electron-builder --mac"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "extract-zip": "^2.0.1",
+    "mysql2": "^3.11.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "concurrently": "^8.2.2",
+    "electron": "^38.1.2",
+    "electron-builder": "^26.0.12",
+    "vite": "^7.3.1",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "io.querygrid.installer",
+    "productName": "QueryGrid Server",
+    "nsis": {
+      "include": "buildResources/adminserver-bundle.nsh"
+    },
+    "files": [
+      "dist/**/*",
+      "src/main/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "directories": {
+      "output": "release-builds",
+      "buildResources": "buildResources"
+    },
+    "win": {
+      "icon": "buildResources/querygridInstaller.ico",
+      "target": [
+        "nsis"
+      ]
+    }
+  }
+}

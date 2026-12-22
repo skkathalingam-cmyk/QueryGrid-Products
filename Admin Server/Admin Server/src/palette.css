@@ -1,0 +1,35 @@
+/* Admin Server is the color reference for all QueryGrid desktop renderers. */
+:root {
+  --qg-text: #252F42;
+  --qg-muted: #646A79;
+  --qg-subtle: #767676;
+  --qg-canvas: #fff;
+  --qg-surface: #F7F8FA;
+  --qg-surface-hover: #F4F7FB;
+  --qg-border: #D6D6D6;
+  --qg-border-soft: #E7EAF0;
+  --qg-border-strong: #C9CED6;
+  --qg-disabled: #F0F0F0;
+  --qg-placeholder: #91949E;
+  --qg-chrome: #202631;
+  --qg-chrome-hover: #343F50;
+  --qg-chrome-text: #D9E0E9;
+  --qg-chrome-muted: #B9C2CF;
+  --qg-brand: #216EE0;
+  --qg-brand-text: #145DBB;
+  --qg-selected: #EAF1FE;
+  --qg-action: #0D7AB8;
+  --qg-action-hover: #0A5A8A;
+  --qg-success: #21652A;
+  --qg-success-mark: #18A858;
+  --qg-success-surface: #EDF8EF;
+  --qg-warning: #89500D;
+  --qg-warning-mark: #C56A19;
+  --qg-warning-surface: #FFF4DF;
+  --qg-error: #A32929;
+  --qg-error-mark: #DC3545;
+  --qg-error-surface: #FFF0F0;
+  --qg-danger: #BF3434;
+  --qg-danger-hover: #992626;
+  --qg-overlay: rgb(12 20 31 / 42%);
+}

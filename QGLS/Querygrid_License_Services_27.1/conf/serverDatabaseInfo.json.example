@@ -1,0 +1,12 @@
+{
+  "url": "jdbc:mysql://localhost:3306/LSdocbase",
+  "username": "<db-username>",
+  "password": "<db-password>",
+  "driverClassName": "com.mysql.cj.jdbc.Driver",
+  "hibernateDdlAuto": "update",
+  "hibernateDialect": "org.hibernate.dialect.MySQLDialect",
+  "systemUsername": "<admin-username>",
+  "systemUserpassword": "<admin-password>",
+  "port": "9000",
+  "LSPort": 8443
+}

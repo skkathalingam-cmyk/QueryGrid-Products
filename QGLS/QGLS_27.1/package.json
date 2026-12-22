@@ -1,0 +1,51 @@
+{
+  "name": "querygrid-license-services",
+  "version": "27.1.0",
+  "private": true,
+  "main": "./src/main/main.js",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8440 --strictPort",
+    "electron-dev": "wait-on http://127.0.0.1:8440 && cross-env NODE_ENV=development electron .",
+    "electron-preview-dev": "wait-on http://127.0.0.1:8440 && cross-env NODE_ENV=development QGLS_PREVIEW=1 electron .",
+    "start": "concurrently -k \"npm:dev\" \"npm:electron-dev\"",
+    "start-preview": "concurrently -k \"npm:dev\" \"npm:electron-preview-dev\"",
+    "build": "vite build",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win --x64 --config.electronDist=./node_modules/electron/dist --config.directories.output=%LOCALAPPDATA%/QGLS"
+  },
+  "dependencies": {
+    "axios": "^1.20.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "autoprefixer": "^10.6.1",
+    "concurrently": "^9.2.0",
+    "cross-env": "^7.0.3",
+    "electron": "^38.1.2",
+    "electron-builder": "^26.0.12",
+    "postcss": "^8.5.31",
+    "tailwindcss": "^3.4.17",
+    "vite": "^7.3.1",
+    "wait-on": "^8.0.4"
+  },
+  "build": {
+    "appId": "io.querygrid.licenseservices",
+    "productName": "QueryGrid License Services",
+    "files": [
+      "dist/**/*",
+      "src/main/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release-builds"
+    },
+    "win": {
+      "icon": "buildResources/querygridInstaller.ico",
+      "target": [
+        "nsis"
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+package com.adminserver.users.domain.enums;
+
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+@Getter
+@RequiredArgsConstructor
+public enum Permissions {
+    ADMIN_READ("admin:READ"),
+    ADMIN_CREATE("admin:CREATE"),
+    ADMIN_UPDATE("admin:UPDATE"),
+    ADMIN_DELETE("admin:DELETE"),
+    USER_READ("user:READ"),
+    USER_CREATE("user:create");
+
+    private final String permission;
+}

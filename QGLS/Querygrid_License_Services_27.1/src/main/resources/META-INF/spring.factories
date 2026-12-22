@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.qgls.Querygrid_License_Services_271.config.ExternalConfigEnvironmentPostProcessor

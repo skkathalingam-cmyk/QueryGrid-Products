@@ -1,0 +1,10 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^java -version 2>&1; Get-ChildItem c:\\\\Users\\\\skathalingam\\\\Music\\\\QGLS\\\\Querygrid_License_Services_27\\.1 -Force \\| Select-Object Name; Get-Content c:\\\\Users\\\\skathalingam\\\\Music\\\\QGLS\\\\Querygrid_License_Services_27\\.1\\\\src\\\\test\\\\java\\\\com\\\\qgls\\\\Querygrid_License_Services_271\\\\ApplicationTests\\.java$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    },
+    "java.compile.nullAnalysis.mode": "automatic",
+    "java.configuration.updateBuildConfiguration": "interactive"
+}

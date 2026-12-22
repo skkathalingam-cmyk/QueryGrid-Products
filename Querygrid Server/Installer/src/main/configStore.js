@@ -1,0 +1,211 @@
+const fs = require('fs/promises');
+const fsSync = require('fs');
+const path = require('path');
+const { SERVER_BUNDLE_VERSION } = require('./serverVersion');
+
+const DEFAULT_INSTALL_BASE = 'C:\\QueryGrid';
+
+// Fixed, version-independent location that remembers where the user chose to install QueryGrid Server,
+// since the actual install directory is user-selectable and can't be used to locate itself.
+function getInstallLocationPointerPath() {
+  return path.join(process.env.ProgramData || 'C:\\ProgramData', 'QueryGrid', 'installLocation.txt');
+}
+
+function getInstallBase() {
+  try {
+    const pointer = fsSync.readFileSync(getInstallLocationPointerPath(), 'utf8').trim();
+    return pointer || DEFAULT_INSTALL_BASE;
+  } catch (error) {
+    return DEFAULT_INSTALL_BASE;
+  }
+}
+
+async function setInstallBase(basePath) {
+  const pointerPath = getInstallLocationPointerPath();
+  await fs.mkdir(path.dirname(pointerPath), { recursive: true });
+  await fs.writeFile(pointerPath, basePath, 'utf8');
+}
+
+function getServerVersion() {
+  return SERVER_BUNDLE_VERSION;
+}
+
+function getInstallRoot() {
+  return path.join(getInstallBase(), 'product', getServerVersion());
+}
+
+function getConfigPath() {
+  return path.join(getInstallRoot(), 'config', 'querygrid_server.config.properties');
+}
+
+function getQgServerInfoPath() {
+  return path.join(getInstallRoot(), 'config', 'qgServerInfo.json');
+}
+
+async function getLicensingConfiguredDocbases() {
+  const serverInfo = await readQgServerInfo();
+  const configuredDocbases = Object.entries(serverInfo)
+    .filter(([, details]) => details?.qgLS === 'configured')
+    .map(([docbaseName]) => docbaseName);
+
+  if (configuredDocbases.length > 0) {
+    return configuredDocbases;
+  }
+
+  try {
+    const configPath = path.join(getInstallRoot(), 'config', 'qg_ls_config.json');
+    const config = JSON.parse(await fs.readFile(configPath, 'utf8'));
+    return config.lsConfigured === true && config.docbaseName ? [config.docbaseName] : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+async function readQgServerInfo() {
+  try {
+    const content = await fs.readFile(getQgServerInfoPath(), 'utf8');
+    return JSON.parse(content);
+  } catch (error) {
+    return {};
+  }
+}
+
+async function addDocbaseToQgServerInfo(docbaseName, serverPort) {
+  const info = await readQgServerInfo();
+  info[docbaseName] = {
+    port: Number(serverPort),
+    admin_server: 'not installed',
+    qg_client: 'not installed',
+  };
+  await fs.writeFile(getQgServerInfoPath(), JSON.stringify(info, null, 2), 'utf8');
+  return info;
+}
+
+async function markDocbaseLicensingConfigured(docbaseName, lsPort) {
+  const info = await readQgServerInfo();
+  const docbaseInfo = info[docbaseName];
+  if (!docbaseInfo) {
+    throw new Error(`QueryGrid Server information for docbase ${docbaseName} was not found.`);
+  }
+
+  info[docbaseName] = {
+    qgLS: 'configured',
+    port: Number(docbaseInfo.port),
+    LSPort: Number(lsPort),
+  };
+  await fs.writeFile(getQgServerInfoPath(), JSON.stringify(info, null, 2), 'utf8');
+  return info[docbaseName];
+}
+
+async function removeDocbaseFromQgServerInfo(docbaseName) {
+  const info = await readQgServerInfo();
+  delete info[docbaseName];
+  await fs.writeFile(getQgServerInfoPath(), JSON.stringify(info, null, 2), 'utf8');
+  return info;
+}
+
+function parseProperties(content) {
+  const config = {};
+  content.split(/\r?\n/).forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) {
+      return;
+    }
+    const [key, ...rest] = trimmed.split('=');
+    config[key.trim()] = rest.join('=').trim();
+  });
+  return config;
+}
+
+function serializeProperties(config) {
+  return Object.entries(config).map(([key, value]) => `${key} = ${value}`).join('\r\n') + '\r\n';
+}
+
+// Docbase entries live under DB_DOCBASE (primary) and DB_DOCBASE1..n (additional).
+function extractDocbases(config) {
+  const docbases = [];
+  if (config.DB_DOCBASE) {
+    docbases.push({ name: config.DB_DOCBASE, isPrimary: true });
+  }
+
+  Object.keys(config)
+    .filter((key) => /^DB_DOCBASE\d+$/.test(key))
+    .sort((a, b) => Number(a.replace('DB_DOCBASE', '')) - Number(b.replace('DB_DOCBASE', '')))
+    .forEach((key) => docbases.push({ name: config[key], isPrimary: false }));
+
+  return docbases;
+}
+
+async function readServerConfig() {
+  const configPath = getConfigPath();
+
+  try {
+    const content = await fs.readFile(configPath, 'utf8');
+    const config = parseProperties(content);
+    return { found: true, configPath, config, docbases: extractDocbases(config) };
+  } catch (error) {
+    return { found: false, configPath, config: {}, docbases: [] };
+  }
+}
+
+function getNextDocbaseIndex(config) {
+  const indices = Object.keys(config)
+    .filter((key) => /^DB_DOCBASE\d+$/.test(key))
+    .map((key) => Number(key.replace('DB_DOCBASE', '')));
+  return indices.length ? Math.max(...indices) + 1 : 1;
+}
+
+async function addDocbaseToConfig(docbaseName, isPrimary) {
+  const configPath = getConfigPath();
+  const content = await fs.readFile(configPath, 'utf8');
+  const config = parseProperties(content);
+
+  if (isPrimary && config.DB_DOCBASE) {
+    const nextIndex = getNextDocbaseIndex(config);
+    config[`DB_DOCBASE${nextIndex}`] = config.DB_DOCBASE;
+  }
+
+  if (isPrimary) {
+    config.DB_DOCBASE = docbaseName;
+  } else {
+    const nextIndex = getNextDocbaseIndex(config);
+    config[`DB_DOCBASE${nextIndex}`] = docbaseName;
+  }
+
+  await fs.writeFile(configPath, serializeProperties(config), 'utf8');
+  return config;
+}
+
+async function removeDocbaseFromConfig(docbaseName) {
+  const configPath = getConfigPath();
+  const content = await fs.readFile(configPath, 'utf8');
+  const config = parseProperties(content);
+
+  Object.keys(config)
+    .filter((key) => key === 'DB_DOCBASE' || /^DB_DOCBASE\d+$/.test(key))
+    .forEach((key) => {
+      if (config[key] === docbaseName) {
+        delete config[key];
+      }
+    });
+
+  await fs.writeFile(configPath, serializeProperties(config), 'utf8');
+  return config;
+}
+
+module.exports = {
+  getServerVersion,
+  getInstallBase,
+  getInstallRoot,
+  setInstallBase,
+  getConfigPath,
+  getLicensingConfiguredDocbases,
+  readServerConfig,
+  addDocbaseToConfig,
+  removeDocbaseFromConfig,
+  getQgServerInfoPath,
+  readQgServerInfo,
+  addDocbaseToQgServerInfo,
+  markDocbaseLicensingConfigured,
+  removeDocbaseFromQgServerInfo,
+};

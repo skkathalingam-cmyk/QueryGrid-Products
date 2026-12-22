@@ -1,0 +1,1 @@
+ALTER TABLE user_group ADD COLUMN membership_order INTEGER NOT NULL DEFAULT 0;

@@ -1,0 +1,10 @@
+{
+    "java.compile.nullAnalysis.mode": "automatic",
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "chat.tools.terminal.autoApprove": {
+        "/^Set-Location 'C:\\\\Users\\\\skathalingam\\\\Music\\\\Admin Server\\\\Admin Server'; node --test electron\\\\server-api\\.test\\.cjs; if \\(\\$LASTEXITCODE -eq 0\\) \\{ & \\.\\\\node_modules\\\\\\.bin\\\\eslint\\.cmd electron\\\\server-api\\.cjs electron\\\\server-api\\.test\\.cjs \\}$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}

@@ -1,0 +1,47 @@
+{
+  "name": "querygrid-client",
+  "version": "27.1.0",
+  "main": "./electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "electron-dev": "wait-on http://127.0.0.1:5179 && cross-env NODE_ENV=development electron .",
+    "start": "concurrently \"npm run dev\" \"npm run electron-dev\"",
+    "build": "vite build",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:mac": "npm run build && electron-builder --mac"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "QueryGrid desktop client",
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "concurrently": "^9.2.1",
+    "cross-env": "^7.0.3",
+    "electron": "^38.1.2",
+    "electron-builder": "^26.0.12",
+    "vite": "^7.3.1",
+    "wait-on": "^8.0.4"
+  },
+  "dependencies": {
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "build": {
+    "appId": "io.querygrid.client",
+    "productName": "QueryGrid Client",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release-builds"
+    },
+    "win": {
+      "icon": "buildResources/querygridInstaller.ico",
+      "target": ["nsis"]
+    }
+  }
+}
