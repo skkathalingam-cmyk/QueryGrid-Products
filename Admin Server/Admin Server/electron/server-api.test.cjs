@@ -1,10 +1,10 @@
 const assert = require('node:assert/strict')
-const { mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 
-test('missing admin_server has the same installation status as not installed', async () => {
+test('licensing-service docbases are not offered for Admin Server sign-in', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'querygrid-docbases-'))
   const previousConfig = process.env.QUERYGRID_SERVER_INFO
   try {
@@ -18,13 +18,40 @@ test('missing admin_server has the same installation status as not installed', a
     const { getDocbases } = require('./server-api.cjs')
 
     assert.deepEqual(await getDocbases(), [
-      { name: 'LSdocbase', port: 9000, baseUrl: 'http://127.0.0.1:9000', installation: 'not installed' },
       { name: 'testdoc', port: 8081, baseUrl: 'http://127.0.0.1:8081', installation: 'installed' },
       { name: 'testenv', port: 8080, baseUrl: 'http://127.0.0.1:8080', installation: 'not installed' },
     ])
   } finally {
     if (previousConfig === undefined) delete process.env.QUERYGRID_SERVER_INFO
     else process.env.QUERYGRID_SERVER_INFO = previousConfig
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('docbases are read from the install location recorded by the Installer', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'querygrid-pointer-'))
+  const previousConfig = process.env.QUERYGRID_SERVER_INFO
+  const previousProgramData = process.env.ProgramData
+  try {
+    const installBase = path.join(directory, 'D-drive', 'QG')
+    const configDirectory = path.join(installBase, 'product', '27.1', 'config')
+    await mkdir(configDirectory, { recursive: true })
+    await writeFile(path.join(configDirectory, 'qgServerInfo.json'), JSON.stringify({ custom: { port: 8090, admin_server: 'installed' } }))
+    const programData = path.join(directory, 'ProgramData')
+    await mkdir(path.join(programData, 'QueryGrid'), { recursive: true })
+    await writeFile(path.join(programData, 'QueryGrid', 'installLocation.txt'), `${installBase}\r\n`)
+    delete process.env.QUERYGRID_SERVER_INFO
+    process.env.ProgramData = programData
+    const { getDocbases, resolveServerInfoPath } = require('./server-api.cjs')
+
+    assert.equal(resolveServerInfoPath(), path.join(configDirectory, 'qgServerInfo.json'))
+    assert.deepEqual(await getDocbases(), [
+      { name: 'custom', port: 8090, baseUrl: 'http://127.0.0.1:8090', installation: 'installed' },
+    ])
+  } finally {
+    if (previousConfig === undefined) delete process.env.QUERYGRID_SERVER_INFO
+    else process.env.QUERYGRID_SERVER_INFO = previousConfig
+    process.env.ProgramData = previousProgramData
     await rm(directory, { recursive: true, force: true })
   }
 })

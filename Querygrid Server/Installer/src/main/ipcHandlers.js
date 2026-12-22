@@ -3,7 +3,7 @@ const { writeInstallerLog, writeConfigureLog, writeUninstallLog, writeGeneralLog
 const { testMySQLConnection } = require('./database');
 const { installQueryGridServer } = require('./installation');
 const { setAllowWindowClose } = require('./appState');
-const { readServerConfig, addDocbaseToConfig, removeDocbaseFromConfig, addDocbaseToQgServerInfo, removeDocbaseFromQgServerInfo, readQgServerInfo, getServerVersion, getLicensingConfiguredDocbases } = require('./configStore');
+const { readServerConfig, addDocbaseToConfig, removeDocbaseFromConfig, addDocbaseToQgServerInfo, removeDocbaseFromQgServerInfo, readQgServerInfo, getServerVersion, getLicensingConfiguredDocbases, getUsedDocbasePorts } = require('./configStore');
 const {
   testDatabaseServerConnection,
   fetchDocbaseRecords,
@@ -83,8 +83,11 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('get-used-docbase-ports', async () => {
-    const info = await readQgServerInfo();
-    return Object.entries(info).map(([docbaseName, details]) => ({ docbaseName, port: details.port }));
+    return getUsedDocbasePorts();
+  });
+
+  ipcMain.handle('read-qg-server-info', async () => {
+    return readQgServerInfo();
   });
 
   ipcMain.handle('test-database-server-connection', async (_event, connectionOptions) => {
@@ -105,13 +108,17 @@ function registerIpcHandlers() {
 
   ipcMain.handle('add-docbase', async (event, params) => {
     try {
-      await createDocbase(event, params);
+      const conflict = (await getUsedDocbasePorts()).find((entry) => entry.port === Number(params.serverPort));
+      if (conflict) {
+        throw new Error(`Port ${params.serverPort} is already used by docbase ${conflict.docbaseName} (${conflict.kind} port).`);
+      }
+      const { systemCredentials } = await createDocbase(event, params);
       sendConfigurationProgress(event, 90, 'Updating configuration file...', 'Updating querygrid_server.config.properties.');
       await addDocbaseToConfig(params.docbaseName, params.isPrimary);
       await addDocbaseToQgServerInfo(params.docbaseName, params.serverPort);
       await writeConfigureLog('INFO', `Updated configuration file with docbase ${params.docbaseName}${params.isPrimary ? ' as primary docbase' : ''}.`);
       sendConfigurationProgress(event, 100, 'Docbase configuration completed successfully.', `Docbase ${params.docbaseName} is ready.`);
-      return { success: true };
+      return { success: true, systemCredentials };
     } catch (error) {
       return { success: false, message: error.message };
     }

@@ -1,2 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=\
-com.adminserver.config.DbConfigEnvironmentPostProcessor
+com.querygrid.client.config.DbConfigEnvironmentPostProcessor

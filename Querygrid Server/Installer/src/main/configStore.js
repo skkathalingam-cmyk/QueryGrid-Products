@@ -81,6 +81,64 @@ async function addDocbaseToQgServerInfo(docbaseName, serverPort) {
   return info;
 }
 
+async function ensureQgServerInfoFile() {
+  const infoPath = getQgServerInfoPath();
+  try {
+    await fs.access(infoPath);
+  } catch (error) {
+    await fs.mkdir(path.dirname(infoPath), { recursive: true });
+    await fs.writeFile(infoPath, '{}', 'utf8');
+  }
+  return infoPath;
+}
+
+// Every port a docbase occupies: its server port and, once licensing is configured, its LS port.
+function collectUsedPorts(info) {
+  return Object.entries(info || {}).flatMap(([docbaseName, details]) => {
+    const ports = [];
+    const serverPort = Number(details?.port);
+    if (Number.isInteger(serverPort) && serverPort > 0) {
+      ports.push({ docbaseName, port: serverPort, kind: 'server' });
+    }
+    const lsPort = Number(details?.LSPort);
+    if (details?.LSPort != null && Number.isInteger(lsPort) && lsPort > 0) {
+      ports.push({ docbaseName, port: lsPort, kind: 'licensing' });
+    }
+    return ports;
+  });
+}
+
+async function getUsedDocbasePorts() {
+  return collectUsedPorts(await readQgServerInfo());
+}
+
+function isValidPort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+// Returns an error message when the docbase can't take the Licensing Service on the given port, otherwise null.
+function validateLicensingTarget(info, docbaseName, lsPort) {
+  const docbaseInfo = info?.[docbaseName];
+  if (!docbaseInfo) {
+    return `QueryGrid Server information for docbase ${docbaseName} was not found.`;
+  }
+  if (docbaseInfo.qgLS === 'configured') {
+    return `Docbase ${docbaseName} is already configured for the Licensing Service.`;
+  }
+  if (docbaseInfo.admin_server === 'installed') {
+    return `Docbase ${docbaseName} has Admin Server installed. The Licensing Service needs a dedicated docbase; uninstall Admin Server from it first or choose another docbase.`;
+  }
+  if (!isValidPort(lsPort)) {
+    return 'Licensing Service port must be a whole number between 1 and 65535.';
+  }
+  const conflict = collectUsedPorts(info).find((entry) => entry.port === Number(lsPort));
+  if (conflict) {
+    return `Port ${lsPort} is already used by docbase ${conflict.docbaseName} (${conflict.kind} port).`;
+  }
+  return null;
+}
+
 async function markDocbaseLicensingConfigured(docbaseName, lsPort) {
   const info = await readQgServerInfo();
   const docbaseInfo = info[docbaseName];
@@ -89,6 +147,7 @@ async function markDocbaseLicensingConfigured(docbaseName, lsPort) {
   }
 
   info[docbaseName] = {
+    ...docbaseInfo,
     qgLS: 'configured',
     port: Number(docbaseInfo.port),
     LSPort: Number(lsPort),
@@ -205,6 +264,11 @@ module.exports = {
   removeDocbaseFromConfig,
   getQgServerInfoPath,
   readQgServerInfo,
+  ensureQgServerInfoFile,
+  collectUsedPorts,
+  getUsedDocbasePorts,
+  isValidPort,
+  validateLicensingTarget,
   addDocbaseToQgServerInfo,
   markDocbaseLicensingConfigured,
   removeDocbaseFromQgServerInfo,

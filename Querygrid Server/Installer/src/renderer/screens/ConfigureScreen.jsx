@@ -31,6 +31,8 @@ export default function ConfigureScreen({ onPrevious }) {
   const [selectedRemoveDocbase, setSelectedRemoveDocbase] = useState('');
   const [selectedLicensingDocbase, setSelectedLicensingDocbase] = useState('');
   const [licensingConfiguredDocbases, setLicensingConfiguredDocbases] = useState([]);
+  const [qgServerInfo, setQgServerInfo] = useState({});
+  const [lsPort, setLsPort] = useState('8443');
   const [removeDocbasePassword, setRemoveDocbasePassword] = useState('');
   const [configuration, setConfiguration] = useState({ progress: 0, status: '', logs: [], error: '' });
   const [hasStartedConfiguration, setHasStartedConfiguration] = useState(false);
@@ -88,7 +90,10 @@ export default function ConfigureScreen({ onPrevious }) {
     await window.electronAPI.logConfigureEvent('INFO', `User selected the ${selectedOption} configuration option.`);
     if (selectedOption === 'licensing') {
       setLicensingConfiguredDocbases(await window.electronAPI.getLicensingConfiguredDocbases());
+      setQgServerInfo(await window.electronAPI.readQgServerInfo());
       setSelectedLicensingDocbase('');
+      setLsPort('8443');
+      setDocbaseValidationError('');
     }
     setStep(selectedOption === 'add'
       ? STEP_DOCBASE_FORM
@@ -117,8 +122,9 @@ export default function ConfigureScreen({ onPrevious }) {
       }
 
       const usedPorts = await window.electronAPI.getUsedDocbasePorts();
-      if (usedPorts.some((entry) => entry.port === portNumber)) {
-        setDocbaseValidationError('Port is already in use by another docbase.');
+      const conflict = usedPorts.find((entry) => entry.port === portNumber);
+      if (conflict) {
+        setDocbaseValidationError(`Port is already in use by docbase ${conflict.docbaseName} (${conflict.kind} port).`);
         return;
       }
 
@@ -128,6 +134,19 @@ export default function ConfigureScreen({ onPrevious }) {
       if (!matchesServerSuperuser) {
         await window.electronAPI.logConfigureEvent('WARN', `Docbase superuser credentials for ${docbaseForm.name} did not match the database server's superuser credentials.`);
         setDocbaseValidationError("The docbase superuser name and password must match the database server's superuser credentials.");
+        return;
+      }
+    }
+
+    if (selectedOption === 'licensing') {
+      const lsPortNumber = Number(lsPort);
+      if (!Number.isInteger(lsPortNumber) || lsPortNumber < 1 || lsPortNumber > 65535) {
+        setDocbaseValidationError('Licensing Service port must be a whole number between 1 and 65535.');
+        return;
+      }
+      const conflict = (await window.electronAPI.getUsedDocbasePorts()).find((entry) => entry.port === lsPortNumber);
+      if (conflict) {
+        setDocbaseValidationError(`Port ${lsPortNumber} is already in use by docbase ${conflict.docbaseName} (${conflict.kind} port).`);
         return;
       }
     }
@@ -182,10 +201,13 @@ export default function ConfigureScreen({ onPrevious }) {
           : await window.electronAPI.configureLicensingService({
             ...database,
             docbaseName: selectedLicensingDocbase,
+            lsPort: Number(lsPort),
           });
 
       if (!result.success) {
         setConfiguration((current) => ({ ...current, error: result.message, status: '' }));
+      } else if (result.systemCredentials) {
+        setConfiguration((current) => ({ ...current, systemCredentials: result.systemCredentials }));
       }
       setHasStartedConfiguration(false);
     };
@@ -238,7 +260,7 @@ export default function ConfigureScreen({ onPrevious }) {
   const canContinueTestConnection = connectionResult?.success === true;
   const canStartAdd = docbaseForm.name.trim() && docbaseForm.superuserName.trim() && docbaseForm.superuserPassword && docbaseForm.serverPort.trim();
   const canStartRemove = selectedRemoveDocbase.trim().length > 0 && removeDocbasePassword.length > 0;
-  const canConfigureLicensing = selectedLicensingDocbase.trim().length > 0;
+  const canConfigureLicensing = selectedLicensingDocbase.trim().length > 0 && lsPort.trim().length > 0;
 
   const stepTitles = {
     [STEP_OPTIONS]: 'Configure QueryGrid Server',
@@ -297,8 +319,12 @@ export default function ConfigureScreen({ onPrevious }) {
             <ConfigureLicensingServiceStep
               docbases={docbaseRecords}
               configuredDocbases={licensingConfiguredDocbases}
+              serverInfo={qgServerInfo}
               selectedDocbase={selectedLicensingDocbase}
-              onSelectDocbase={setSelectedLicensingDocbase}
+              onSelectDocbase={(docbaseName) => { setSelectedLicensingDocbase(docbaseName); setDocbaseValidationError(''); }}
+              lsPort={lsPort}
+              onLsPortChange={(value) => { setLsPort(value); setDocbaseValidationError(''); }}
+              validationError={docbaseValidationError}
             />
           )}
           {step === STEP_PROGRESS && (
@@ -310,6 +336,14 @@ export default function ConfigureScreen({ onPrevious }) {
                   ? 'Removing docbase. This may take a few moments.'
                   : 'Configuring Licensing Service. This may take a few moments.'}
             />
+          )}
+          {step === STEP_PROGRESS && configuration.systemCredentials && (
+            <section className="setup-summary">
+              <h3>System administrator credentials</h3>
+              <p>Admin Server and the Licensing Service use these credentials for the first sign-in to <strong>{docbaseForm.name}</strong>. Record them now; they are shown only once.</p>
+              <p>Username: <code>{configuration.systemCredentials.username}</code></p>
+              <p>Password: <code style={{ userSelect: 'all' }}>{configuration.systemCredentials.password}</code></p>
+            </section>
           )}
         </div>
 

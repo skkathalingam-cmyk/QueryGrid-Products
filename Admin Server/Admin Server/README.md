@@ -2,8 +2,12 @@
 
 ## Docbase installation status
 
-Docbases are loaded from `C:\QueryGrid\product\27.1\config\qgServerInfo.json`
-(or the file specified by `QUERYGRID_SERVER_INFO`).
+Docbases are loaded from `<install base>\product\27.1\config\qgServerInfo.json`,
+where the install base is read from `%ProgramData%\QueryGrid\installLocation.txt`
+(written by the Installer) and defaults to `C:\QueryGrid`. Set
+`QUERYGRID_SERVER_INFO` to point at a specific file instead.
+Docbases configured for the Licensing Service (`qgLS: "configured"`) are
+dedicated to QGLS and are not listed.
 When `admin_server` is missing or set to `"not installed"`, the sign-in screen
 displays "Admin Server is not installed in the selected docbase" instead of
 the credential fields and sign-in button.

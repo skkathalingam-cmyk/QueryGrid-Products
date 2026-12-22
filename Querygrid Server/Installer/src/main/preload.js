@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getServerBundleVersion: () => ipcRenderer.invoke('get-server-bundle-version'),
   getLicensingConfiguredDocbases: () => ipcRenderer.invoke('get-licensing-configured-docbases'),
   getUsedDocbasePorts: () => ipcRenderer.invoke('get-used-docbase-ports'),
+  readQgServerInfo: () => ipcRenderer.invoke('read-qg-server-info'),
   testDatabaseServerConnection: (connectionOptions) => ipcRenderer.invoke('test-database-server-connection', connectionOptions),
   fetchDocbaseRecords: (connectionOptions) => ipcRenderer.invoke('fetch-docbase-records', connectionOptions),
   addDocbase: (params) => ipcRenderer.invoke('add-docbase', params),

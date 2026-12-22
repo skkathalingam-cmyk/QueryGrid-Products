@@ -47,7 +47,7 @@ function registerIpcHandlers() {
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning',
           title: 'Application Using Configured Port',
-          message: `An application is running on the configured port for ${docbaseName}.`,
+          message: `An application is running on a configured port (server or Licensing Service) for ${docbaseName}.`,
           detail: `${details}\n\nStop this application and continue uninstalling the Admin Server?`,
           buttons: ['Stop Application and Continue', 'Cancel Uninstall'],
           defaultId: 1,

@@ -5,7 +5,7 @@ const mysql = require('mysql2/promise');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { writeUninstallLog, setActiveLogPath, setActiveConfigureLogPath } = require('./logger');
-const { getInstallBase, readQgServerInfo } = require('./configStore');
+const { getInstallBase, readQgServerInfo, collectUsedPorts } = require('./configStore');
 const { testDatabaseServerConnection } = require('./docbaseService');
 
 const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
@@ -21,9 +21,9 @@ async function testUninstallConnection(host, port, username, password) {
 
 async function getConfiguredPortProcesses() {
   const serverInfo = await readQgServerInfo();
-  const configuredPorts = new Set(Object.values(serverInfo)
-    .map((docbase) => Number(docbase?.port))
-    .filter((port) => Number.isInteger(port) && port > 0 && port <= 65535));
+  const configuredPorts = new Set(collectUsedPorts(serverInfo)
+    .map((entry) => entry.port)
+    .filter((port) => port <= 65535));
   if (configuredPorts.size === 0) {
     return [];
   }

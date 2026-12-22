@@ -7,7 +7,7 @@ const { app } = require('electron');
 const extractZip = require('extract-zip');
 const { writeInstallerLog, setActiveLogPath } = require('./logger');
 const { setupDocbaseDatabase, sendInstallationProgress, wait } = require('./database');
-const { setInstallBase, getServerVersion } = require('./configStore');
+const { setInstallBase, getServerVersion, ensureQgServerInfoFile } = require('./configStore');
 
 const wait_utils = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 const execFileAsync = promisify(execFile);
@@ -203,6 +203,8 @@ async function installQueryGridServer(event, installationOptions) {
     ].join('\r\n');
     await fs.writeFile(configPath, config, 'utf8');
     await writeInstallerLog('INFO', `Wrote configuration file: ${configPath}`);
+    const serverInfoPath = await ensureQgServerInfoFile();
+    await writeInstallerLog('INFO', `Ensured docbase status file exists: ${serverInfoPath}`);
 
     sendInstallationProgress(event, 90, 'Writing installation configuration...', `Wrote configuration file: ${configPath}`);
     await wait_utils(450);

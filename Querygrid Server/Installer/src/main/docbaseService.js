@@ -4,7 +4,9 @@ const fs = require('fs/promises');
 const path = require('path');
 const { writeConfigureLog } = require('./logger');
 const { createDocbaseBundle, removeDocbaseBundle, getTomcatRoot, isValidDocbaseIdentifier } = require('./docbaseBundle');
-const { readServerConfig, readQgServerInfo, markDocbaseLicensingConfigured } = require('./configStore');
+const { readServerConfig, readQgServerInfo, markDocbaseLicensingConfigured, validateLicensingTarget } = require('./configStore');
+
+const DEFAULT_LS_PORT = 8443;
 
 const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 
@@ -100,9 +102,15 @@ async function createDocbase(event, params) {
     await wait(6000);
 
     sendConfigurationProgress(event, 55, 'Executing SQL Commands...', `Granting administrative privileges on ${docbaseName}.`);
-    await connection.query(`GRANT ALL PRIVILEGES ON \`${docbaseName}\`.* TO '${docbaseSuperuserName.trim()}'@'%' WITH GRANT OPTION`);
+    // The docbase superuser is the connected server superuser, so grant to the exact existing account
+    // (user@host) rather than '<user>'@'%', which MySQL 8 rejects when that account doesn't exist.
+    const [[{ account }]] = await connection.query('SELECT CURRENT_USER() AS account');
+    const separatorIndex = account.lastIndexOf('@');
+    const accountUser = account.slice(0, separatorIndex);
+    const accountHost = account.slice(separatorIndex + 1);
+    await connection.query(`GRANT ALL PRIVILEGES ON \`${docbaseName}\`.* TO ?@? WITH GRANT OPTION`, [accountUser, accountHost]);
     await connection.query('FLUSH PRIVILEGES');
-    await writeConfigureLog('INFO', `Granted all privileges on ${docbaseName} to user ${docbaseSuperuserName.trim()}.`);
+    await writeConfigureLog('INFO', `Granted all privileges on ${docbaseName} to account ${accountUser}@${accountHost}.`);
     await wait(6000);
 
     sendConfigurationProgress(event, 75, 'Executing SQL Commands...', 'Updating docbase metadata repository.');
@@ -116,11 +124,17 @@ async function createDocbase(event, params) {
 
     sendConfigurationProgress(event, 85, 'Creating docbase Tomcat bundle...', `Creating docbase folder and Tomcat bundle for ${docbaseName}.`);
     const { config: serverConfig } = await readServerConfig();
-    const tomcatRoot = await createDocbaseBundle({ host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType, javaPath: serverConfig.JAVA_PATH });
+    const { tomcatRoot, systemCredentials, aclError } = await createDocbaseBundle({ host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType, javaPath: serverConfig.JAVA_PATH });
     await writeConfigureLog('INFO', `Created docbase Tomcat bundle at ${tomcatRoot}.`);
+    if (aclError) {
+      await writeConfigureLog('WARN', `Could not restrict access to ${tomcatRoot}\\conf: ${aclError}`);
+      sendConfigurationProgress(event, 88, 'Creating docbase Tomcat bundle...', `Warning: could not restrict access to the conf folder (${aclError}).`);
+    } else {
+      await writeConfigureLog('INFO', `Restricted ${tomcatRoot}\\conf to Administrators, SYSTEM and the installing user.`);
+    }
     await wait(2000);
 
-    return { success: true };
+    return { success: true, systemCredentials };
   } catch (error) {
     await writeConfigureLog('ERROR', `Docbase creation failed: ${error.message}`);
     throw error;
@@ -202,10 +216,14 @@ async function configureLicensingService(event, params) {
   const { host, port, username, password, docbaseName } = params;
   let metadataConnection;
   let docbaseConnection;
-  const lsPort = 8443;
+  const lsPort = Number(params.lsPort ?? DEFAULT_LS_PORT);
 
   if (!isValidDocbaseIdentifier(docbaseName)) {
     throw new Error('Docbase name must start with a letter and contain only letters, numbers, and underscores.');
+  }
+  const targetError = validateLicensingTarget(await readQgServerInfo(), docbaseName, lsPort);
+  if (targetError) {
+    throw new Error(targetError);
   }
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('Operating system credential encryption is unavailable.');

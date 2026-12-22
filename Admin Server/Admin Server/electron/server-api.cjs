@@ -1,13 +1,31 @@
 const { readFile } = require('node:fs/promises')
+const { readFileSync } = require('node:fs')
+const path = require('node:path')
 
-const configFile = process.env.QUERYGRID_SERVER_INFO || 'C:\\QueryGrid\\product\\27.1\\config\\qgServerInfo.json'
+const DEFAULT_INSTALL_BASE = 'C:\\QueryGrid'
+const SERVER_VERSION = '27.1'
+
+// Same lookup as the Installer and Configurator: explicit override, then the install-location
+// pointer written by the Installer, then the default install base.
+function resolveServerInfoPath() {
+  if (process.env.QUERYGRID_SERVER_INFO) return process.env.QUERYGRID_SERVER_INFO
+  let installBase = DEFAULT_INSTALL_BASE
+  try {
+    const pointerPath = path.join(process.env.ProgramData || 'C:\\ProgramData', 'QueryGrid', 'installLocation.txt')
+    installBase = readFileSync(pointerPath, 'utf8').trim() || DEFAULT_INSTALL_BASE
+  } catch {
+    installBase = DEFAULT_INSTALL_BASE
+  }
+  return path.join(installBase, 'product', SERVER_VERSION, 'config', 'qgServerInfo.json')
+}
 
 async function getDocbases() {
+  const configFile = resolveServerInfoPath()
   let configuration
   try {
     configuration = JSON.parse(await readFile(configFile, 'utf8'))
   } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('Server configuration was not found. Check qgServerInfo.json in the QueryGrid config directory.', { cause: error })
+    if (error.code === 'ENOENT') throw new Error(`Server configuration was not found at ${configFile}.`, { cause: error })
     throw new Error('Unable to read server configuration. Check that qgServerInfo.json contains valid JSON.', { cause: error })
   }
   if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration)) {
@@ -16,6 +34,8 @@ async function getDocbases() {
   const docbases = Object.entries(configuration).flatMap(([name, details]) => {
     const port = Number(details?.port)
     if (!name.trim() || !Number.isInteger(port) || port < 1 || port > 65535) return []
+    // Licensing Service docbases are dedicated to QGLS and never host an Admin Server.
+    if (String(details?.qgLS || '').toLowerCase() === 'configured') return []
     return [{ name, port, baseUrl: `http://127.0.0.1:${port}`, installation: String(details.admin_server || 'not installed') }]
   }).sort((first, second) => first.name.localeCompare(second.name))
   if (!docbases.length) throw new Error('No docbases with valid server ports were found in qgServerInfo.json.')
@@ -194,4 +214,4 @@ function createServerClient() {
   return { login, logout, getDirectory, checkSession, crud, executeCommand }
 }
 
-module.exports = { getDocbases, createServerClient }
+module.exports = { getDocbases, createServerClient, resolveServerInfoPath }

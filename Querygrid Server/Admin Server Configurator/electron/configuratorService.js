@@ -4,8 +4,7 @@ const os = require('os')
 const path = require('path')
 const extract = require('extract-zip')
 const mysql = require('mysql2/promise')
-const net = require('net')
-const { execFile } = require('child_process')
+const { execFile, spawn } = require('child_process')
 const { promisify } = require('util')
 
 const execFileAsync = promisify(execFile)
@@ -110,6 +109,8 @@ async function fetchSystemConfiguration(credentials) {
       port: serverInfo[record.docbase_name]?.port ?? null,
       adminServer: serverInfo[record.docbase_name]?.admin_server || 'not installed',
       qgClient: serverInfo[record.docbase_name]?.qg_client || 'not installed',
+      licensingService: serverInfo[record.docbase_name]?.qgLS === 'configured',
+      lsPort: serverInfo[record.docbase_name]?.LSPort ?? null,
     }))
     return { ...installed, docbases }
   } finally {
@@ -238,28 +239,19 @@ async function findProcessesOnPort(port) {
   }))
 }
 
-async function getDocbasePortProcesses(docbaseName) {
-  const { serverInfo } = await readInstalledConfiguration()
-  return findProcessesOnPort(serverInfo[docbaseName]?.port)
+function getDocbasePorts(docbaseInfo) {
+  return [docbaseInfo?.port, docbaseInfo?.LSPort]
+    .map(Number)
+    .filter((port, index, ports) => Number.isInteger(port) && port > 0 && port <= 65535 && ports.indexOf(port) === index)
 }
 
-function canConnectToPort(port) {
-  const numericPort = Number(port)
-  if (!Number.isInteger(numericPort) || numericPort <= 0 || numericPort > 65535) {
-    return Promise.resolve(false)
-  }
+async function findProcessesOnPorts(ports) {
+  return (await Promise.all(ports.map((port) => findProcessesOnPort(port)))).flat()
+}
 
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host: '127.0.0.1', port: numericPort })
-    const finish = (connected) => {
-      socket.destroy()
-      resolve(connected)
-    }
-    socket.setTimeout(2000)
-    socket.once('connect', () => finish(true))
-    socket.once('timeout', () => finish(false))
-    socket.once('error', () => finish(false))
-  })
+async function getDocbasePortProcesses(docbaseName) {
+  const { serverInfo } = await readInstalledConfiguration()
+  return findProcessesOnPorts(getDocbasePorts(serverInfo[docbaseName]))
 }
 
 async function runDocbaseServerScript(docbaseRoot, scriptName) {
@@ -277,16 +269,16 @@ async function runDocbaseServerScript(docbaseRoot, scriptName) {
 
 async function stopDocbasePortProcesses(docbaseName) {
   const { configPath, serverInfo } = await readInstalledConfiguration()
-  const port = serverInfo[docbaseName]?.port
+  const ports = getDocbasePorts(serverInfo[docbaseName])
   const docbaseRoot = path.join(path.dirname(configPath), docbaseName)
   await runDocbaseServerScript(docbaseRoot, process.platform === 'win32' ? 'stopServer.bat' : 'stopServer.sh')
-  const listeners = await findProcessesOnPort(port)
+  const listeners = await findProcessesOnPorts(ports)
   for (const pid of new Set(listeners.map((listener) => listener.pid))) {
     if (process.platform === 'win32') {
       try {
         await execFileAsync('taskkill.exe', ['/PID', String(pid), '/T', '/F'])
       } catch (error) {
-        const remaining = await findProcessesOnPort(port)
+        const remaining = await findProcessesOnPorts(ports)
         if (remaining.some((listener) => listener.pid === pid)) {
           throw new Error(`Could not stop process ${pid}: ${error.message}`)
         }
@@ -301,7 +293,7 @@ async function stopDocbasePortProcesses(docbaseName) {
   }
 
   await new Promise((resolve) => setTimeout(resolve, 750))
-  let remaining = await findProcessesOnPort(port)
+  let remaining = await findProcessesOnPorts(ports)
   if (process.platform !== 'win32' && remaining.length > 0) {
     for (const pid of new Set(remaining.map((listener) => listener.pid))) {
       try {
@@ -311,12 +303,12 @@ async function stopDocbasePortProcesses(docbaseName) {
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
-    remaining = await findProcessesOnPort(port)
+    remaining = await findProcessesOnPorts(ports)
   }
 
   if (remaining.length > 0) {
     const details = remaining.map(({ port: listenerPort, pid }) => `port ${listenerPort} (PID ${pid})`).join(', ')
-    throw new Error(`Could not stop all applications using the configured port: ${details}.`)
+    throw new Error(`Could not stop all applications using the configured ports: ${details}.`)
   }
 }
 
@@ -325,6 +317,10 @@ async function installAdminServer(zipPath, docbaseName, onProgress) {
   const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'querygrid-admin-install-'))
   try {
     onProgress(15, 'Preparing installation...', `Preparing Admin Server for ${docbaseName}.`)
+    const { serverInfo: currentServerInfo } = await readInstalledConfiguration()
+    if (currentServerInfo[docbaseName]?.qgLS === 'configured') {
+      throw new Error(`Docbase ${docbaseName} is dedicated to the Licensing Service. Install Admin Server on a different docbase.`)
+    }
     await extract(zipPath, { dir: tempDirectory })
     const { adminServerJarPath } = await inspectExtractedPackage(tempDirectory, zipPath)
     const { configPath } = await readInstalledConfiguration()
@@ -347,56 +343,27 @@ async function installAdminServer(zipPath, docbaseName, onProgress) {
 
 async function uninstallAdminServer(docbaseName, onProgress) {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(docbaseName)) throw new Error('The selected docbase name is invalid.')
-  const { configPath } = await readInstalledConfiguration()
+  const { configPath, config, serverInfo } = await readInstalledConfiguration()
+  if (serverInfo[docbaseName]?.qgLS === 'configured') {
+    throw new Error(`Docbase ${docbaseName} is dedicated to the Licensing Service and has no Admin Server to remove.`)
+  }
   const docbaseRoot = path.join(path.dirname(configPath), docbaseName)
   const tomcatRoot = path.join(docbaseRoot, 'tomcat')
-  const databaseInfoPath = path.join(tomcatRoot, 'conf', 'serverDatabaseInfo.json')
-  const destination = path.join(docbaseRoot, 'tomcat', 'serverapps', 'adminserver.jar')
-  const databaseInfo = JSON.parse(await fs.readFile(databaseInfoPath, 'utf8'))
-  const originalDdlAuto = databaseInfo.hibernateDdlAuto
-  let ddlAutoChanged = false
-  let serviceMayBeRunning = false
+  const destination = path.join(tomcatRoot, 'serverapps', 'adminserver.jar')
+  await fs.access(destination)
 
   onProgress(10, 'Stopping QueryGrid services...', `Stopping services for ${docbaseName}.`)
   await stopDocbasePortProcesses(docbaseName)
 
-  try {
-    onProgress(20, 'Preparing database cleanup...', 'Setting hibernateDdlAuto to drop.')
-    databaseInfo.hibernateDdlAuto = 'drop'
-    await fs.writeFile(databaseInfoPath, JSON.stringify(databaseInfo, null, 2), 'utf8')
-    ddlAutoChanged = true
-
-    onProgress(30, 'Starting QueryGrid services...', `Starting services for ${docbaseName} to drop Admin Server objects.`)
-    serviceMayBeRunning = true
-    await runDocbaseServerScript(docbaseRoot, process.platform === 'win32' ? 'startServer.bat' : 'startServer.sh')
-
-    onProgress(40, 'Dropping Admin Server objects...', 'Waiting 30 seconds for the database cleanup to complete.')
-    await new Promise((resolve) => setTimeout(resolve, 30000))
-
-    const portConnectable = await canConnectToPort(databaseInfo.port)
-    onProgress(
-      60,
-      'Checking QueryGrid service...',
-      portConnectable
-        ? `The ${docbaseName} service is reachable; continuing cleanup.`
-        : `The ${docbaseName} service is not reachable; continuing Admin Server file cleanup.`,
-    )
-
-    onProgress(70, 'Stopping QueryGrid services...', `Stopping services for ${docbaseName} after database cleanup.`)
-    await stopDocbasePortProcesses(docbaseName)
-    serviceMayBeRunning = false
-  } finally {
-    try {
-      if (serviceMayBeRunning) await stopDocbasePortProcesses(docbaseName)
-    } finally {
-      if (ddlAutoChanged) {
-        const currentDatabaseInfo = JSON.parse(await fs.readFile(databaseInfoPath, 'utf8'))
-        if (originalDdlAuto === undefined) delete currentDatabaseInfo.hibernateDdlAuto
-        else currentDatabaseInfo.hibernateDdlAuto = originalDdlAuto
-        await fs.writeFile(databaseInfoPath, JSON.stringify(currentDatabaseInfo, null, 2), 'utf8')
-      }
-    }
-  }
+  onProgress(30, 'Dropping Admin Server objects...', 'Running only adminserver.jar with a one-off schema drop; other server applications are not started.')
+  const logPath = path.join(tomcatRoot, 'logs', 'adminserver-uninstall.log')
+  await fs.mkdir(path.dirname(logPath), { recursive: true })
+  const result = await runAdminServerSchemaDrop({
+    javaExecutable: getJavaExecutable(config.JAVA_PATH),
+    jarPath: destination,
+    logPath,
+  })
+  onProgress(70, 'Admin Server objects dropped.', `Schema drop finished (${result.reason}). Output saved to ${logPath}.`)
 
   onProgress(85, 'Removing Admin Server files...', `Removing Admin Server files for ${docbaseName}.`)
   await fs.rm(destination, { force: true })
@@ -405,6 +372,73 @@ async function uninstallAdminServer(docbaseName, onProgress) {
   await updateAdminServerStatus(docbaseName, 'not installed')
   onProgress(100, 'Admin Server removal completed successfully.', `Admin Server was removed from ${docbaseName}.`)
   return { success: true }
+}
+
+function getJavaExecutable(javaPath) {
+  if (!javaPath) return 'java'
+  return path.join(javaPath, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
+}
+
+// Arguments override serverDatabaseInfo.json for this run only: drop the Admin Server schema, listen on a
+// random port so a live docbase port is never contended, and skip the system-user seeding that would
+// otherwise query the tables that were just dropped.
+function buildSchemaDropArguments(jarPath) {
+  return [
+    '-jar', jarPath,
+    '--spring.jpa.hibernate.ddl-auto=drop',
+    '--server.port=0',
+    '--system.user.name=',
+    '--system.user.password=',
+    '--adminserver.console.enabled=false',
+  ]
+}
+
+function runAdminServerSchemaDrop({ javaExecutable, jarPath, logPath, timeoutMs = 180000, spawnProcess = spawn }) {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let output = ''
+    const logStream = fsSync.createWriteStream(logPath, { flags: 'w' })
+    const child = spawnProcess(javaExecutable, buildSchemaDropArguments(jarPath), {
+      cwd: path.dirname(jarPath),
+      windowsHide: true,
+    })
+
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      const done = () => {
+        logStream.end()
+        if (error) reject(error)
+        else resolve(value)
+      }
+      // Wait for the JVM to exit so the jar is no longer locked when the caller deletes it.
+      if (child.exitCode === null && !child.killed) {
+        child.once('exit', done)
+        child.kill()
+      } else {
+        done()
+      }
+    }
+
+    const onData = (chunk) => {
+      const text = chunk.toString()
+      logStream.write(text)
+      output = (output + text).slice(-20000)
+      if (/Started \S+ in [\d.]+ seconds/.test(output)) finish(null, { reason: 'application started after dropping the schema' })
+    }
+
+    child.stdout?.on('data', onData)
+    child.stderr?.on('data', onData)
+    child.once('error', (error) => finish(new Error(`Could not start Java for the schema drop: ${error.message}`)))
+    child.once('exit', (code) => {
+      if (code === 0) finish(null, { reason: 'application exited normally' })
+      else finish(new Error(`The Admin Server schema drop failed (exit code ${code}). See ${logPath} for details.`))
+    })
+    const timer = setTimeout(() => {
+      finish(new Error(`The Admin Server schema drop did not finish within ${Math.round(timeoutMs / 1000)} seconds. See ${logPath} for details.`))
+    }, timeoutMs)
+  })
 }
 
 module.exports = {
@@ -416,4 +450,7 @@ module.exports = {
   getDocbasePortProcesses,
   stopDocbasePortProcesses,
   uninstallAdminServer,
+  getDocbasePorts,
+  buildSchemaDropArguments,
+  runAdminServerSchemaDrop,
 }

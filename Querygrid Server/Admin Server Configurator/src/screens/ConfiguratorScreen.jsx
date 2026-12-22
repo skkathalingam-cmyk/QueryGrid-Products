@@ -7,6 +7,10 @@ function isAdminServerInstalled(docbase) {
   return Boolean(docbase) && String(docbase.adminServer).toLowerCase() !== 'not installed'
 }
 
+function statusLabel(docbase) {
+  return docbase.licensingService ? 'licensing service' : docbase.adminServer
+}
+
 export default function ConfiguratorScreen({ credentials, onPrevious }) {
   const [step, setStep] = useState('loading')
   const [loadingProgress, setLoadingProgress] = useState(0)
@@ -185,7 +189,7 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
                     {systemData.docbases.map((docbase) => (
                       <li key={docbase.docbase_name}>
                         <span>{docbase.docbase_name}{systemData.config.DB_DOCBASE === docbase.docbase_name ? ' (Primary)' : ''}</span>
-                        <span className={`status-label ${isAdminServerInstalled(docbase) ? 'installed' : 'not-installed'}`}>{docbase.adminServer}</span>
+                        <span className={`status-label ${isAdminServerInstalled(docbase) ? 'installed' : 'not-installed'}`}>{statusLabel(docbase)}</span>
                       </li>
                     ))}
                   </ul>
@@ -199,13 +203,18 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
               <p className="welcome-instruction">Select the docbase whose Admin Server configuration you want to change.</p>
               <div className="selection-list">
                 {systemData.docbases.map((docbase) => (
-                  <label className={`selection-row${selectedDocbaseName === docbase.docbase_name ? ' selected' : ''}`} key={docbase.docbase_name}>
-                    <input type="radio" name="docbase" checked={selectedDocbaseName === docbase.docbase_name} onChange={() => setSelectedDocbaseName(docbase.docbase_name)} />
+                  <label
+                    className={`selection-row${selectedDocbaseName === docbase.docbase_name ? ' selected' : ''}`}
+                    key={docbase.docbase_name}
+                    style={docbase.licensingService ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}
+                    title={docbase.licensingService ? 'This docbase is dedicated to the Licensing Service.' : undefined}
+                  >
+                    <input type="radio" name="docbase" disabled={docbase.licensingService} checked={selectedDocbaseName === docbase.docbase_name} onChange={() => setSelectedDocbaseName(docbase.docbase_name)} />
                     <span className="selection-main">
                       <strong>{docbase.docbase_name}</strong>
-                      <small>Version {docbase.docbase_version} · Superuser {docbase.docbase_superuser_name} · Port {docbase.port ?? '-'}</small>
+                      <small>Version {docbase.docbase_version} · Superuser {docbase.docbase_superuser_name} · Port {docbase.port ?? '-'}{docbase.licensingService ? ` · Dedicated to the Licensing Service (port ${docbase.lsPort ?? '-'})` : ''}</small>
                     </span>
-                    <span className={`status-label ${isAdminServerInstalled(docbase) ? 'installed' : 'not-installed'}`}>{docbase.adminServer}</span>
+                    <span className={`status-label ${isAdminServerInstalled(docbase) ? 'installed' : 'not-installed'}`}>{statusLabel(docbase)}</span>
                   </label>
                 ))}
               </div>

@@ -19,6 +19,8 @@ import java.util.Map;
 public class DbConfigEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
     private static final String PROPERTY_SOURCE_NAME = "externalJsonDbConfig";
+    private static final String COMMAND_LINE_SOURCE_NAME =
+        org.springframework.core.env.CommandLinePropertySource.COMMAND_LINE_PROPERTY_SOURCE_NAME;
     private final Log logger;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
@@ -72,7 +74,14 @@ public class DbConfigEnvironmentPostProcessor implements EnvironmentPostProcesso
                 return;
             }
 
-            environment.getPropertySources().addFirst(new MapPropertySource(PROPERTY_SOURCE_NAME, properties));
+            MapPropertySource propertySource = new MapPropertySource(PROPERTY_SOURCE_NAME, properties);
+            // Keep command-line arguments authoritative (e.g. a one-off --spring.jpa.hibernate.ddl-auto=drop
+            // during uninstall) while still overriding application.properties and other defaults.
+            if (environment.getPropertySources().contains(COMMAND_LINE_SOURCE_NAME)) {
+                environment.getPropertySources().addAfter(COMMAND_LINE_SOURCE_NAME, propertySource);
+            } else {
+                environment.getPropertySources().addFirst(propertySource);
+            }
             logger.info("Database configuration loaded from " + path);
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to load DB config from " + path, exception);

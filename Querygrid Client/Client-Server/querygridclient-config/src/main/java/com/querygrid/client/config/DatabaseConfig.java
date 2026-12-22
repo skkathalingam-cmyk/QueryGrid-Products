@@ -1,4 +1,4 @@
-package com.adminserver.config;
+package com.querygrid.client.config;
 
 public record DatabaseConfig(
 		String url,

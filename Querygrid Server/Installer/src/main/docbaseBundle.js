@@ -1,6 +1,12 @@
 const fs = require('fs/promises');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { getInstallRoot } = require('./configStore');
+
+const execFileAsync = promisify(execFile);
 
 function getDocbaseRoot(docbaseName) {
   return path.join(getInstallRoot(), 'config', docbaseName);
@@ -206,7 +212,7 @@ function getDbDriverInfo(dbType) {
   return DB_DRIVER_INFO[(dbType || '').trim().toLowerCase()] || DB_DRIVER_INFO.mysql;
 }
 
-function buildServerDatabaseInfoJson({ host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType }) {
+function buildServerDatabaseInfoJson({ host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType, systemUsername, systemUserpassword }) {
   const driverInfo = getDbDriverInfo(dbType);
   const info = {
     url: `jdbc:${driverInfo.scheme}://${host}:${port}/${docbaseName}`,
@@ -215,11 +221,49 @@ function buildServerDatabaseInfoJson({ host, port, serverPort, docbaseName, docb
     driverClassName: driverInfo.driverClassName,
     hibernateDdlAuto: 'update',
     hibernateDialect: driverInfo.hibernateDialect,
-    systemUsername: 'admin',
-    systemUserpassword: 'admin123',
+    systemUsername,
+    systemUserpassword,
     port: serverPort,
   };
   return JSON.stringify(info, null, 2);
+}
+
+// 18 random bytes -> 24 URL-safe characters; well inside the 72-byte bcrypt limit used by Admin Server.
+function generateSystemPassword() {
+  return crypto.randomBytes(18).toString('base64url');
+}
+
+// Limits the docbase conf folder (database and system-user credentials) to Administrators, SYSTEM and
+// the installing user. Best effort: returns an error message instead of failing docbase creation.
+async function restrictConfDirectory(confDir) {
+  if (process.platform !== 'win32') {
+    try {
+      await fs.chmod(confDir, 0o700);
+      await fs.chmod(path.join(confDir, 'serverDatabaseInfo.json'), 0o600);
+      return null;
+    } catch (error) {
+      return error.message;
+    }
+  }
+  const currentUser = process.env.USERDOMAIN && process.env.USERNAME
+    ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+    : os.userInfo().username;
+  try {
+    // Lock down the folder itself, then make every existing child inherit only those entries.
+    // Applying /inheritance:r recursively would leave files with an empty ACL (OI/CI grants do not apply to files).
+    await execFileAsync('icacls.exe', [
+      confDir,
+      '/inheritance:r',
+      '/grant:r', '*S-1-5-32-544:(OI)(CI)F',
+      '/grant:r', '*S-1-5-18:(OI)(CI)F',
+      '/grant:r', `${currentUser}:(OI)(CI)F`,
+      '/Q',
+    ], { windowsHide: true });
+    await execFileAsync('icacls.exe', [path.join(confDir, '*'), '/reset', '/T', '/Q'], { windowsHide: true });
+    return null;
+  } catch (error) {
+    return error.message;
+  }
 }
 
 // Creates the docbase folder with its custom Tomcat bundle (bin/conf/logs/serverapps).
@@ -244,13 +288,19 @@ async function createDocbaseBundle({ host, port, serverPort, docbaseName, docbas
   await fs.writeFile(path.join(binDir, 'stopServer.bat'), buildStopServerBat(docbaseName), 'utf8');
   await fs.writeFile(path.join(binDir, 'stopServer.sh'), buildStopServerSh(docbaseName), 'utf8');
 
+  const systemCredentials = { username: 'admin', password: generateSystemPassword() };
   await fs.writeFile(
     path.join(confDir, 'serverDatabaseInfo.json'),
-    buildServerDatabaseInfoJson({ host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType }),
+    buildServerDatabaseInfoJson({
+      host, port, serverPort, docbaseName, docbaseSuperuserName, docbaseSuperuserPassword, dbType,
+      systemUsername: systemCredentials.username,
+      systemUserpassword: systemCredentials.password,
+    }),
     'utf8'
   );
+  const aclError = await restrictConfDirectory(confDir);
 
-  return tomcatRoot;
+  return { tomcatRoot, systemCredentials, aclError };
 }
 
 async function removeDocbaseBundle(docbaseName) {
@@ -265,4 +315,7 @@ module.exports = {
   isValidDocbaseIdentifier,
   createDocbaseBundle,
   removeDocbaseBundle,
+  buildServerDatabaseInfoJson,
+  generateSystemPassword,
+  restrictConfDirectory,
 };

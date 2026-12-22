@@ -1,11 +1,26 @@
 const { app, BrowserWindow, ipcMain, Menu, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
 const axios = require('axios');
 
 const isDev = !app.isPackaged;
-const serverInfoPath = process.env.QGLS_SERVER_INFO_PATH
-  || path.join('C:\\QueryGrid\\product\\27.1\\config', 'qgServerInfo.json');
+const DEFAULT_INSTALL_BASE = 'C:\\QueryGrid';
+
+// Same lookup as the Installer and Configurator: explicit override, then the install-location
+// pointer written by the Installer, then the default install base.
+function resolveServerInfoPath() {
+  if (process.env.QGLS_SERVER_INFO_PATH) return process.env.QGLS_SERVER_INFO_PATH;
+  let installBase = DEFAULT_INSTALL_BASE;
+  try {
+    const pointerPath = path.join(process.env.ProgramData || 'C:\\ProgramData', 'QueryGrid', 'installLocation.txt');
+    installBase = readFileSync(pointerPath, 'utf8').trim() || DEFAULT_INSTALL_BASE;
+  } catch {
+    installBase = DEFAULT_INSTALL_BASE;
+  }
+  return path.join(installBase, 'product', '27.1', 'config', 'qgServerInfo.json');
+}
+
 const defaultApiBase = (process.env.QGLS_API_BASE || 'http://localhost:8443/qg-ls').replace(/\/+$/, '');
 let mainWindow;
 let docbases = [];
@@ -14,6 +29,7 @@ let closeRequestPending = false;
 let allowWindowClose = false;
 
 async function readDocbases() {
+  const serverInfoPath = resolveServerInfoPath();
   try {
     const content = await fs.readFile(serverInfoPath, 'utf8');
     const configuration = JSON.parse(content);
