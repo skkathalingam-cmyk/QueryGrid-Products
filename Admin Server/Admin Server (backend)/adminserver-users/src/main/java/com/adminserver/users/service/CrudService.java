@@ -16,6 +16,9 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.springframework.beans.BeanWrapper;
 import org.springframework.beans.BeanWrapperImpl;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,8 +57,33 @@ public class CrudService {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 24);
     }
 
+    static final String ADMINISTRATOR_ONLY = "Only administrators can grant the ADMINISTRATOR role or change administrator accounts";
+
+    private static boolean callerIsAdministrator() {
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        return caller != null && caller.isAuthenticated() && caller.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMINISTRATOR".equals(authority.getAuthority()));
+    }
+
+    // EXECUTOR group members may manage ordinary users but must not be able to escalate to, or take over, an administrator.
+    private static void guardAdministratorAccounts(EntityModel model, Object entity, Map<String, String> attributes) {
+        if (model != EntityModel.USERS || callerIsAdministrator()) { return; }
+        if (entity instanceof User user && user.getRole() == Role.ADMINISTRATOR) {
+            throw new AccessDeniedException(ADMINISTRATOR_ONLY);
+        }
+        if (attributes != null) {
+            for (Map.Entry<String, String> attribute : attributes.entrySet()) {
+                if (model.field(attribute.getKey()).equals("role") && attribute.getValue() != null
+                        && Role.ADMINISTRATOR.name().equalsIgnoreCase(attribute.getValue().trim())) {
+                    throw new AccessDeniedException(ADMINISTRATOR_ONLY);
+                }
+            }
+        }
+    }
+
     public String create(EntityModel model, String repository, Map<String, String> attributes) {
         checkScope(repository);
+        guardAdministratorAccounts(model, null, attributes);
         Object entity = switch (model) {
             case USERS -> User.builder().isActive(true).role(Role.USER).build();
             case GROUPS -> new UserGroups();
@@ -86,6 +114,7 @@ public class CrudService {
     public String update(EntityModel model, String repository, String objectId, Map<String, String> attributes) {
         if (attributes.isEmpty()) { throw new IllegalArgumentException("No attributes staged; use set before update"); }
         Object entity = findScoped(model, repository, objectId);
+        guardAdministratorAccounts(model, entity, attributes);
         String previousUserLicenseId = entity instanceof User user && user.getLicense() != null
             ? user.getLicense().getObjectId() : null;
         Integer previousLicenseDuration = entity instanceof LicenseRecords license ? license.getLicenseDuration() : null;
@@ -193,6 +222,7 @@ public class CrudService {
 
     public String delete(EntityModel model, String repository, String objectId) {
         Object entity = findScoped(model, repository, objectId);
+        guardAdministratorAccounts(model, entity, null);
         if (entity instanceof User user) {
             Long ownedGroups = entityManager.createQuery(
                     "select count(groupInfo) from UserGroups groupInfo where groupInfo.createdBy = :user", Long.class)

@@ -5,6 +5,20 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const { getDocbasePorts, buildSchemaDropArguments, runAdminServerSchemaDrop } = require('./configuratorService')
+const { assertNotUserWritable } = require('./fsSecurity')
+
+test('refuses to run scripts that ordinary users can modify', { skip: process.platform !== 'win32' }, async () => {
+  const acl = {
+    'c:\\qg\\tomcat\\bin': 'C:\\qg\\tomcat\\bin NT AUTHORITY\\Authenticated Users:(I)(OI)(CI)(M)\r\n BUILTIN\\Administrators:(I)(OI)(CI)(F)',
+    'c:\\qg\\tomcat\\bin\\stopserver.bat': 'C:\\qg\\tomcat\\bin\\stopServer.bat BUILTIN\\Users:(I)(RX)\r\n BUILTIN\\Administrators:(I)(F)',
+  }
+  const inspect = async (target) => ({ stdout: acl[target.toLowerCase()] })
+  await assert.rejects(assertNotUserWritable(['C:\\qg\\tomcat\\bin\\stopServer.bat'], { inspect }),
+    /C:\\qg\\tomcat\\bin can be modified by NT AUTHORITY\\Authenticated Users/)
+
+  acl['c:\\qg\\tomcat\\bin'] = 'C:\\qg\\tomcat\\bin BUILTIN\\Users:(OI)(CI)(RX)\r\n BUILTIN\\Administrators:(OI)(CI)(F)'
+  await assertNotUserWritable(['C:\\qg\\tomcat\\bin\\stopServer.bat'], { inspect })
+})
 
 function fakeJava(script) {
   const calls = []

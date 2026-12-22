@@ -5,7 +5,8 @@ const mysql = require('mysql2/promise');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { writeUninstallLog, setActiveLogPath, setActiveConfigureLogPath } = require('./logger');
-const { getInstallBase, readQgServerInfo, collectUsedPorts } = require('./configStore');
+const { getInstallBase, getServerVersion, readQgServerInfo, collectUsedPorts } = require('./configStore');
+const { assertQueryGridInstallBase } = require('./fsSecurity');
 const { testDatabaseServerConnection } = require('./docbaseService');
 
 const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
@@ -181,6 +182,8 @@ async function uninstallQueryGridServer(event, database, removeCompanionApplicat
   try {
     sendUninstallProgress(event, 5, 'Connecting to database server...', `Connecting to ${host}:${port}.`);
     await writeUninstallLog('INFO', 'Starting QueryGrid Server uninstallation.');
+    const installBase = getInstallBase();
+    await assertQueryGridInstallBase(installBase, getServerVersion());
 
     connection = await mysql.createConnection({
       host: host.trim(),
@@ -218,7 +221,6 @@ async function uninstallQueryGridServer(event, database, removeCompanionApplicat
     }
 
     sendUninstallProgress(event, 70, 'Deleting QueryGrid Server directory...', 'Removing installation files from disk.');
-    const installBase = getInstallBase();
     await fs.rm(installBase, { recursive: true, force: true });
     await writeUninstallLog('INFO', `Deleted QueryGrid Server directory: ${installBase}`);
     // Stale paths from the previous install/configure session must not resurrect the deleted product folder.

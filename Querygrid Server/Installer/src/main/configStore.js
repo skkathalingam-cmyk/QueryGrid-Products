@@ -1,7 +1,12 @@
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { SERVER_BUNDLE_VERSION } = require('./serverVersion');
+const { secureDirectory } = require('./fsSecurity');
+
+const execFileAsync = promisify(execFile);
 
 const DEFAULT_INSTALL_BASE = 'C:\\QueryGrid';
 
@@ -23,7 +28,16 @@ function getInstallBase() {
 async function setInstallBase(basePath) {
   const pointerPath = getInstallLocationPointerPath();
   await fs.mkdir(path.dirname(pointerPath), { recursive: true });
+  // Ordinary users can create folders under ProgramData; lock ours so they can't redirect the install location.
+  try {
+    await secureDirectory(path.dirname(pointerPath));
+  } catch (error) {
+    throw new Error(`Could not secure ${path.dirname(pointerPath)}. If another user created it, delete it as an administrator and retry. ${error.message}`);
+  }
   await fs.writeFile(pointerPath, basePath, 'utf8');
+  if (process.platform === 'win32') {
+    await execFileAsync('icacls.exe', [pointerPath, '/reset', '/Q'], { windowsHide: true });
+  }
 }
 
 function getServerVersion() {

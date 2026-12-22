@@ -9,7 +9,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Scope;
 import org.springframework.dao.DataAccessException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -70,6 +75,9 @@ public class CommandExecutor {
 
     public synchronized String execute(String command) {
         List<String> results = new ArrayList<>();
+        SecurityContext previousContext = SecurityContextHolder.getContext();
+        boolean ownContext = previousContext.getAuthentication() == null && sessionContext.isAuthenticated();
+        if (ownContext) { SecurityContextHolder.setContext(sessionSecurityContext()); }
         try {
             String[] commands = CommandParser.extractCommand(command);
             if (commands.length == 0) { throw new IllegalArgumentException("Command must not be empty"); }
@@ -80,15 +88,27 @@ public class CommandExecutor {
                 LOGGER.info("Admin command {} completed", tokens[0]);
                 if (tokens[0].equals("exit")) { break; }
             }
-        } catch (IllegalArgumentException exception) {
+        } catch (IllegalArgumentException | AccessDeniedException exception) {
             results.add("Error: " + exception.getMessage());
             LOGGER.warn("Admin command rejected");
         } catch (DataAccessException exception) {
             context.clearAttributes();
             results.add("Database operation failed. Check field lengths, uniqueness, and schema constraints.");
             LOGGER.warn("Admin database operation failed: {}", exception.getClass().getSimpleName());
+        } finally {
+            if (ownContext) { SecurityContextHolder.setContext(previousContext); }
         }
         return String.join(System.lineSeparator(), results);
+    }
+
+    // The local console has no HTTP security context; expose the connected session's authorities to the services.
+    private SecurityContext sessionSecurityContext() {
+        List<SimpleGrantedAuthority> authorities = sessionContext.getAuthorities().stream()
+                .map(SimpleGrantedAuthority::new).toList();
+        SecurityContext securityContext = SecurityContextHolder.createEmptyContext();
+        securityContext.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                sessionContext.getOwner(), null, authorities));
+        return securityContext;
     }
 
     private String executeTokens(String[] tokens) {

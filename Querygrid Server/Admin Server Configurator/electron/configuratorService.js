@@ -6,6 +6,7 @@ const extract = require('extract-zip')
 const mysql = require('mysql2/promise')
 const { execFile, spawn } = require('child_process')
 const { promisify } = require('util')
+const { assertNotUserWritable } = require('./fsSecurity')
 
 const execFileAsync = promisify(execFile)
 
@@ -257,6 +258,7 @@ async function getDocbasePortProcesses(docbaseName) {
 async function runDocbaseServerScript(docbaseRoot, scriptName) {
   const scriptPath = path.join(docbaseRoot, 'tomcat', 'bin', scriptName)
   await fs.access(scriptPath)
+  await assertNotUserWritable([scriptPath])
   if (process.platform === 'win32') {
     await execFileAsync('cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], {
       windowsHide: true,
@@ -351,6 +353,9 @@ async function uninstallAdminServer(docbaseName, onProgress) {
   const tomcatRoot = path.join(docbaseRoot, 'tomcat')
   const destination = path.join(tomcatRoot, 'serverapps', 'adminserver.jar')
   await fs.access(destination)
+  const javaExecutable = getJavaExecutable(config.JAVA_PATH)
+  if (path.isAbsolute(javaExecutable)) await assertNotUserWritable([javaExecutable])
+  await assertNotUserWritable([destination])
 
   onProgress(10, 'Stopping QueryGrid services...', `Stopping services for ${docbaseName}.`)
   await stopDocbasePortProcesses(docbaseName)
@@ -359,7 +364,7 @@ async function uninstallAdminServer(docbaseName, onProgress) {
   const logPath = path.join(tomcatRoot, 'logs', 'adminserver-uninstall.log')
   await fs.mkdir(path.dirname(logPath), { recursive: true })
   const result = await runAdminServerSchemaDrop({
-    javaExecutable: getJavaExecutable(config.JAVA_PATH),
+    javaExecutable,
     jarPath: destination,
     logPath,
   })

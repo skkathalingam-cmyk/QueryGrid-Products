@@ -8,6 +8,7 @@ const extractZip = require('extract-zip');
 const { writeInstallerLog, setActiveLogPath } = require('./logger');
 const { setupDocbaseDatabase, sendInstallationProgress, wait } = require('./database');
 const { setInstallBase, getServerVersion, ensureQgServerInfoFile } = require('./configStore');
+const { secureDirectory } = require('./fsSecurity');
 
 const wait_utils = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 const execFileAsync = promisify(execFile);
@@ -173,10 +174,17 @@ async function installQueryGridServer(event, installationOptions) {
     // Remembered so configure/uninstall/docbase operations target the same directory the user selected here.
     await setInstallBase(installBase);
 
+    const installBaseExisted = await fs.readdir(installBase).then((entries) => entries.length > 0, () => false);
     await fs.mkdir(installDirectory, { recursive: true });
     await fs.mkdir(configDirectory, { recursive: true });
     await fs.mkdir(logDirectory, { recursive: true });
     await writeInstallerLog('INFO', `Created installation directory: ${installDirectory}`);
+
+    // Admins later run scripts, jars and java.exe from here, so ordinary users must not be able to modify them.
+    // A pre-existing, non-empty folder may hold unrelated data, so only the product subtree is locked there.
+    const securedDirectory = installBaseExisted ? path.join(installBase, 'product') : installBase;
+    await secureDirectory(securedDirectory);
+    await writeInstallerLog('INFO', `Restricted write access on ${securedDirectory} to Administrators, SYSTEM and the installing user.`);
 
     sendInstallationProgress(event, 35, 'Created the QueryGrid Server directories.', `Created server directory: ${installDirectory}`);
     await wait_utils(700);
