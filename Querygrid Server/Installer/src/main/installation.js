@@ -9,6 +9,7 @@ const { writeInstallerLog, setActiveLogPath } = require('./logger');
 const { setupDocbaseDatabase, sendInstallationProgress, wait } = require('./database');
 const { setInstallBase, getServerVersion, ensureQgServerInfoFile } = require('./configStore');
 const { secureDirectory } = require('./fsSecurity');
+const { CHECKSUM_MANIFEST_NAME, ADMIN_SETUP_FILE_NAMES, readChecksumManifest, verifySetupFile } = require('./bundleIntegrity');
 
 const wait_utils = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 const execFileAsync = promisify(execFile);
@@ -60,7 +61,7 @@ async function moveDesktopShortcut(shortcutName, destinationDirectory) {
   return destinationPath;
 }
 
-async function installAdminApplications(event, installDirectory) {
+async function installAdminApplications(event, installDirectory, checksumManifest) {
   if (process.platform !== 'win32') {
     throw new Error('The bundled Admin Server setup applications can only be installed on Windows.');
   }
@@ -68,12 +69,12 @@ async function installAdminApplications(event, installDirectory) {
   const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   const applications = [
     {
-      setupName: 'QueryGrid Admin Server Setup 27.1.0.exe',
+      setupName: ADMIN_SETUP_FILE_NAMES[0],
       executablePath: path.join(localAppData, 'Programs', 'querygrid-admin-server', 'QueryGrid Admin Server.exe'),
       shortcutName: 'QueryGrid Admin Server.lnk',
     },
     {
-      setupName: 'QueryGrid Admin Server Configurator Setup 27.1.0.exe',
+      setupName: ADMIN_SETUP_FILE_NAMES[1],
       executablePath: path.join(localAppData, 'Programs', 'querygrid-admin-server-configurator', 'QueryGrid Admin Server Configurator.exe'),
       shortcutName: 'QueryGrid Admin Server Configurator.lnk',
     },
@@ -84,6 +85,8 @@ async function installAdminApplications(event, installDirectory) {
     if (!setupPath) {
       throw new Error(`${application.setupName} was not found in the extracted Admin Server bundle.`);
     }
+    const checksum = await verifySetupFile(setupPath, application.setupName, checksumManifest);
+    await writeInstallerLog('INFO', `Verified ${application.setupName} sha256 ${checksum}.`);
     await writeInstallerLog('INFO', `Installing ${application.setupName} silently from ${setupPath}.`);
     await execFileAsync(setupPath, ['/S'], { windowsHide: true });
     await waitForInstalledExecutable(application.executablePath);
@@ -102,6 +105,12 @@ async function installAdminApplications(event, installDirectory) {
 
 async function moveInstallerShortcut(installRoot) {
   await moveDesktopShortcut('QueryGrid Server.lnk', installRoot);
+}
+
+function getChecksumManifestPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, CHECKSUM_MANIFEST_NAME)
+    : path.join(app.getAppPath(), 'buildResources', CHECKSUM_MANIFEST_NAME);
 }
 
 async function findAdminServerBundle() {
@@ -168,6 +177,7 @@ async function installQueryGridServer(event, installationOptions) {
 
   try {
     await writeInstallerLog('INFO', 'Starting QueryGrid Server installation.');
+    const checksumManifest = await readChecksumManifest(getChecksumManifestPath());
     sendInstallationProgress(event, 10, 'Preparing installation directories...', 'Preparing QueryGrid Server installation.');
     await wait_utils(450);
 
@@ -195,7 +205,7 @@ async function installQueryGridServer(event, installationOptions) {
     await copyAdminServerBundle(adminServerBundle, installDirectory);
     await writeInstallerLog('INFO', `Copied Admin Server bundle contents to ${installDirectory}.`);
     sendInstallationProgress(event, 65, 'Admin Server files copied.', `Copied bundle contents to ${installDirectory}.`);
-    await installAdminApplications(event, installDirectory);
+    await installAdminApplications(event, installDirectory, checksumManifest);
     await moveInstallerShortcut(installRoot);
     sendInstallationProgress(event, 76, 'Installer shortcut moved.', `Moved the QueryGrid Server shortcut to ${installRoot}.`);
 

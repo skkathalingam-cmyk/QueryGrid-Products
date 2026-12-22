@@ -21,7 +21,7 @@ function resolveServerInfoPath() {
   return path.join(installBase, 'product', '27.1', 'config', 'qgServerInfo.json');
 }
 
-const defaultApiBase = (process.env.QGLS_API_BASE || 'http://localhost:8443/qg-ls').replace(/\/+$/, '');
+const defaultApiBase = (process.env.QGLS_API_BASE || 'http://127.0.0.1:8443/qg-ls').replace(/\/+$/, '');
 let mainWindow;
 let docbases = [];
 let selectedApiBase = defaultApiBase;
@@ -46,7 +46,7 @@ async function readDocbases() {
         && Number(settings.LSPort) <= 65535)
       .map(([name, settings]) => ({
         name,
-        apiBase: `http://localhost:${Number(settings.LSPort)}/qg-ls`
+        apiBase: `http://127.0.0.1:${Number(settings.LSPort)}/qg-ls`
       }));
   } catch (error) {
     if (error.code === 'ENOENT') {
@@ -72,10 +72,15 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
   Menu.setApplicationMenu(null);
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) event.preventDefault();
+  });
   if (isDev) {
     const previewQuery = process.env.QGLS_PREVIEW === '1' ? '?preview=1' : '';
     mainWindow.loadURL(`http://127.0.0.1:8440/${previewQuery}`);

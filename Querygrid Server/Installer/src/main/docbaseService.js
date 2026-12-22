@@ -150,6 +150,10 @@ async function removeDocbase(event, params) {
   let authConnection;
   let connection;
 
+  if (!isValidDocbaseIdentifier(docbaseName)) {
+    throw new Error('Docbase name must start with a letter and contain only letters, numbers, and underscores.');
+  }
+
   try {
     sendConfigurationProgress(event, 10, 'Authenticating docbase credentials...', `Verifying superuser credentials for docbase ${docbaseName}.`);
     await writeConfigureLog('INFO', `Authenticating docbase-level credentials for ${docbaseName}.`);

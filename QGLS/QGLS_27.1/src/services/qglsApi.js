@@ -2,7 +2,7 @@ import axios from 'axios';
 
 export const LICENSE_VERSION = 27.1;
 
-let apiBase = (import.meta.env.VITE_QGLS_API_BASE || 'http://localhost:8443/qg-ls').replace(/\/+$/, '');
+let apiBase = (import.meta.env.VITE_QGLS_API_BASE || 'http://127.0.0.1:8443/qg-ls').replace(/\/+$/, '');
 
 export function configureApiBase(value) {
   const candidate = new URL(value);

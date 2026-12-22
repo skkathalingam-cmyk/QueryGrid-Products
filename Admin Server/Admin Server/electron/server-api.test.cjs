@@ -55,3 +55,15 @@ test('docbases are read from the install location recorded by the Installer', as
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('authorization URLs allow plain HTTP only on loopback', () => {
+  const { isAllowedAuthorizationUrl } = require('./url-policy.cjs')
+  const allowed = url => isAllowedAuthorizationUrl(new URL(url))
+  assert.ok(allowed('https://licenses.example.com/qg-ls/x'))
+  assert.ok(allowed('http://127.0.0.1:8443/qg-ls/x'))
+  assert.ok(allowed('http://LOCALHOST:8443/qg-ls/x'))
+  assert.ok(allowed('http://[::1]:8443/qg-ls/x'))
+  assert.ok(!allowed('http://licenses.example.com/qg-ls/x'))
+  assert.ok(!allowed('http://127.0.0.1.example.com/qg-ls/x'))
+  assert.ok(!allowed('file:///C:/secret.json'))
+})

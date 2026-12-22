@@ -45,7 +45,9 @@ Run with `java -jar Querygrid_License_Services_27.1-0.0.1-SNAPSHOT.jar`. The MyS
 
 ## Using the service
 
-Base URL: `http://<host>:<LSPort>/qg-ls`
+Base URL: `http://127.0.0.1:<LSPort>/qg-ls`
+
+The service listens on `127.0.0.1` only (`server.address` in `application.properties`), so it is reachable from this machine but not from the network.
 
 * **Admin REST API** – `/qg-ls/api/partitions/**` (HTTP Basic, system admin).
   * `GET|POST /api/partitions`, `GET|PUT|DELETE /api/partitions/{partitionId}`

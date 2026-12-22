@@ -18,3 +18,10 @@ test('each docbase gets its own random system password instead of a shared defau
   assert.equal(info.systemUsername, 'admin');
   assert.equal(info.systemUserpassword, 'generated-secret');
 });
+
+test('docbase folder removal refuses names that could escape the install folder', async () => {
+  const { removeDocbaseBundle } = require('./docbaseBundle');
+  for (const name of ['..', '..\\..\\Windows', 'doc/../x', '', 'a;b']) {
+    await assert.rejects(removeDocbaseBundle(name), /Invalid docbase name/);
+  }
+});

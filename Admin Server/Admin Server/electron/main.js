@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron')
 const fs = require('node:fs')
 const path = require('path')
 const { getDocbases, createServerClient } = require('./server-api.cjs')
+const { isAllowedAuthorizationUrl } = require('./url-policy.cjs')
 
 let mainWindow
 let closePromptOpen = false
@@ -59,8 +60,8 @@ async function importLicenseKey(objectId) {
     let parsedAuthorizationUrl
     try { parsedAuthorizationUrl = new URL(authorizationUrl) }
     catch { throw new Error('The license file authorizationUrl must be a valid URL.') }
-    if (!['http:', 'https:'].includes(parsedAuthorizationUrl.protocol)) {
-      throw new Error('The license file authorizationUrl must use HTTP or HTTPS.')
+    if (!isAllowedAuthorizationUrl(parsedAuthorizationUrl)) {
+      throw new Error('The license file authorizationUrl must use HTTPS, or HTTP on localhost.')
     }
   }
   const licenseUpdates = { licenseKey: licenseFile.licenseKey.trim(),
@@ -77,8 +78,8 @@ async function getLicenseCertificate(authorizationUrl) {
   let url
   try { url = new URL(authorizationUrl.trim()) }
   catch { throw new Error('Enter a valid authorization URL.') }
-  if (!['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('Authorization URLs must use HTTP or HTTPS.')
+  if (!isAllowedAuthorizationUrl(url)) {
+    throw new Error('Authorization URLs must use HTTPS, or HTTP on localhost.')
   }
 
   let response

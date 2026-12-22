@@ -8,6 +8,7 @@ const { writeUninstallLog, setActiveLogPath, setActiveConfigureLogPath } = requi
 const { getInstallBase, getServerVersion, readQgServerInfo, collectUsedPorts } = require('./configStore');
 const { assertQueryGridInstallBase } = require('./fsSecurity');
 const { testDatabaseServerConnection } = require('./docbaseService');
+const { isValidDocbaseIdentifier } = require('./docbaseBundle');
 
 const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 const execFileAsync = promisify(execFile);
@@ -204,8 +205,13 @@ async function uninstallQueryGridServer(event, database, removeCompanionApplicat
       for (let index = 0; index < total; index += 1) {
         const { docbase_name: docbaseName } = docbases[index];
         const progress = 20 + Math.round((index / Math.max(total, 1)) * 35);
+        // Names come from a database table, so they are treated as untrusted before being used in SQL.
+        if (!isValidDocbaseIdentifier(docbaseName)) {
+          await writeUninstallLog('WARN', `Skipped docbase with invalid name ${JSON.stringify(docbaseName)}.`);
+          continue;
+        }
         sendUninstallProgress(event, progress, 'Executing SQL Commands...', `Dropping docbase ${docbaseName}.`);
-        await connection.query(`DROP DATABASE \`${docbaseName}\``);
+        await connection.query(`DROP DATABASE IF EXISTS ${connection.escapeId(docbaseName)}`);
         await writeUninstallLog('INFO', `Dropped docbase database ${docbaseName}.`);
         await wait(1500);
       }

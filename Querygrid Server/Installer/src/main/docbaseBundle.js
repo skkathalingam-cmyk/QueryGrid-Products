@@ -304,6 +304,9 @@ async function createDocbaseBundle({ host, port, serverPort, docbaseName, docbas
 }
 
 async function removeDocbaseBundle(docbaseName) {
+  if (!isValidDocbaseIdentifier(docbaseName)) {
+    throw new Error(`Invalid docbase name: ${docbaseName}`);
+  }
   const docbaseRoot = getDocbaseRoot(docbaseName);
   await fs.rm(docbaseRoot, { recursive: true, force: true });
   return docbaseRoot;

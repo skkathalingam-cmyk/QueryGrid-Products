@@ -19,11 +19,14 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      enableRemoteModule: false,
     },
   });
 
   Menu.setApplicationMenu(null);
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) event.preventDefault();
+  });
 
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');

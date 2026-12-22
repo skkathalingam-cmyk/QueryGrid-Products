@@ -8,9 +8,10 @@
     "electron-dev": "wait-on http://localhost:5173 && electron .",
     "start": "concurrently \"npm run dev\" \"npm run electron-dev\"",
     "build": "vite build",
-    "dist": "npm run build && electron-builder",
-    "dist:win": "npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
-    "dist:mac": "npm run build && electron-builder --mac"
+    "checksums": "node scripts/write-adminserver-checksums.cjs",
+    "dist": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder",
+    "dist:win": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
+    "dist:mac": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder --mac"
   },
   "keywords": [],
   "author": "",
@@ -24,7 +25,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
     "concurrently": "^8.2.2",
-    "electron": "^38.1.2",
+    "electron": "^42.1.0",
     "electron-builder": "^26.0.12",
     "vite": "^7.3.1",
     "wait-on": "^7.2.0"
@@ -40,6 +41,12 @@
       "src/main/**/*",
       "package.json",
       "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "buildResources/adminserver-checksums.json",
+        "to": "adminserver-checksums.json"
+      }
     ],
     "directories": {
       "output": "release-builds",
