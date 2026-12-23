@@ -12,8 +12,6 @@ When `admin_server` is missing or set to `"not installed"`, the sign-in screen
 displays "Admin Server is not installed in the selected docbase" instead of
 the credential fields and sign-in button.
 
-Run the configuration regression test with `node --test electron/server-api.test.cjs`.
-
 ## Licenses
 
 - **Import License File** and **Get License Certificate** accept QueryGrid license JSON with
@@ -28,8 +26,7 @@ Run the configuration regression test with `node --test electron/server-api.test
   status and message for each license.
 - The **New** toolbar button creates users, groups, and licenses (`POST /api/{resource}`).
 
-The license file, URL completion, and expiry rules live in `electron/license-utils.cjs`; run
-`node --test electron/license-utils.test.cjs` to check them.
+The license file, URL completion, and expiry rules live in `electron/license-utils.cjs`.
 
 ## Desktop color palette
 

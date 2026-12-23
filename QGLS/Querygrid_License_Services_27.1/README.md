@@ -28,7 +28,7 @@ File lookup (first match wins):
 3. Development (`target/classes`): `target/conf/serverDatabaseInfo.json`, then `<project>/conf/serverDatabaseInfo.json`
 
 Missing file → warning, defaults are used. Unreadable/malformed file → startup fails. Secret values are never logged.
-Set `qgls.external-config.enabled=false` to skip loading (the test profile does this).
+Set `qgls.external-config.enabled=false` to skip loading.
 
 ### Deployment layout
 
