@@ -10,7 +10,7 @@
     "build": "vite build",
     "checksums": "node scripts/write-adminserver-checksums.cjs",
     "dist": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder",
-    "dist:win": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
+    "dist:win": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder --win --x64 --config.electronDist=./node_modules/electron/dist --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
     "dist:mac": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder --mac"
   },
   "keywords": [],
