@@ -4,8 +4,9 @@ const { expect } = require('@playwright/test');
 const { test: base, createBdd } = require('playwright-bdd');
 const { getLaunchConfig, launchApp, closeApp } = require('./appLauncher');
 
-// Each Playwright project sets `product` (see Config/playwright.config.js). Every scenario gets a
-// fresh application instance (`electronApp`) and its first window (`window`).
+// Each Playwright project sets `product` (see Config/playwright.config.js). The application is
+// started lazily by the first step that uses `electronApp`/`window` ("Launch Application"), so
+// Before hooks can prepare `appEnv` (environment overrides such as a sandboxed ProgramData) first.
 const test = base.extend({
   product: [null, { option: true }],
 
@@ -16,8 +17,13 @@ const test = base.extend({
     await use(config);
   },
 
-  electronApp: async ({ launchConfig }, use) => {
-    const app = await launchApp(launchConfig);
+  // Mutable per-scenario environment overrides applied when the application is launched.
+  appEnv: async ({}, use) => {
+    await use({});
+  },
+
+  electronApp: async ({ launchConfig, appEnv }, use) => {
+    const app = await launchApp(launchConfig, appEnv);
     try {
       await use(app);
     } finally {
@@ -30,7 +36,7 @@ const test = base.extend({
     await win.waitForLoadState('domcontentloaded');
     await use(win);
     if (testInfo.status !== testInfo.expectedStatus && !win.isClosed()) {
-      const screenshot = await win.screenshot().catch(() => null);
+      const screenshot = await win.screenshot({ timeout: 5000 }).catch(() => null);
       if (screenshot) await testInfo.attach('failure-screenshot', { body: screenshot, contentType: 'image/png' });
     }
   },

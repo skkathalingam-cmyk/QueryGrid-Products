@@ -8,24 +8,29 @@ Each scenario drives the product's real `.exe`, or its Start-menu shortcut, thro
 
 ```
 ProductTestSuite/
-├─ Automation/
-│  ├─ automation-features/
-│  │  ├─ feature.properties                      # included tags (@<product>) - read first
-│  │  └─ <product>/
-│  │     ├─ *.feature                            # scenarios for the product
-│  │     └─ <product>-feature.properties         # feature files that are automated
-│  ├─ automation-pageobjects/<product>/          # page objects (screens and dialogs)
-│  └─ automation-steps/<product>/                # step definitions (*.js)
-├─ Config/
-│  ├─ apps.properties                            # where each application's .exe / .lnk lives
-│  ├─ playwright.config.js                       # builds one project per selected product
-│  └─ scripts/
-│     ├─ run.js                                  # npm test entry: select -> bddgen -> playwright test
-│     ├─ featureSelection.js                     # reads the tag and feature properties files
-│     ├─ fixtures.js                             # test/expect/Given/When/Then + app fixtures
-│     ├─ appLauncher.js, shortcut.js             # .exe / .lnk launch and shutdown
-│     └─ properties.js, products.js              # properties reader, product list
-└─ node_modules/
+â”œâ”€ Automation/
+â”‚  â”œâ”€ automation-features/
+â”‚  â”‚  â”œâ”€ feature.properties                      # included tags (@<product>) - read first
+â”‚  â”‚  â””â”€ <product>/
+â”‚  â”‚     â”œâ”€ *.feature                            # scenarios for the product
+â”‚  â”‚     â””â”€ <product>-feature.properties         # feature files that are automated
+â”‚  â”œâ”€ automation-pageobjects/<product>/          # page objects (screens and dialogs)
+â”‚  â””â”€ automation-steps/<product>/                # step definitions (*.js)
+â”œâ”€ Config/
+â”‚  â”œâ”€ apps.properties                            # where each application's .exe / .lnk lives
+â”‚  â”œâ”€ testdata.properties                        # test data (ports, credentials, sandbox, JDK)
+â”‚  â”œâ”€ testdata.local.properties                  # machine-specific overrides (git-ignored)
+â”‚  â”œâ”€ playwright.config.js                       # builds one project per selected product
+â”‚  â””â”€ scripts/
+â”‚     â”œâ”€ run.js                                  # npm test entry: select -> bddgen -> playwright test
+â”‚     â”œâ”€ featureSelection.js                     # reads the tag and feature properties files
+â”‚     â”œâ”€ featureSource.js                        # normalises the authored feature header for Gherkin
+â”‚     â”œâ”€ fixtures.js                             # test/expect/Given/When/Then + app fixtures
+â”‚     â”œâ”€ commonSteps.js                          # "Launch Application" / "Close Application"
+â”‚     â”œâ”€ testData.js                             # test data reader and ${key} resolution
+â”‚     â”œâ”€ appLauncher.js, shortcut.js             # .exe / .lnk launch and shutdown
+â”‚     â””â”€ properties.js, products.js              # properties reader, product list
+â””â”€ node_modules/
 ```
 
 The product folder names, which are also the tags, are listed in setup order:
@@ -100,46 +105,69 @@ npm run report                    # open the HTML report
 
 ## Writing features, steps and page objects
 
-`Automation/automation-features/qgls/sign-in.feature`
+### Feature file format
+
+Every feature file uses this header and these steps:
 
 ```gherkin
-@qgls
-Feature: QGLS sign-in
+@author: SakthiBala
+Feature : Installer exit confirmation
+  Leaving setup always shows the in-app "Exit Setup?" confirmation.
 
-  Scenario: The sign-in screen is shown on start
-    Given the QGLS application is launched
-    Then the sign-in screen is visible
+  Scenario: Closing the window and answering No keeps the Installer open
+    Given Launch Application
+    When the splash screen completes
+    And I request to close the application window
+    Then the Exit Setup confirmation should be displayed
+    When I answer "No" to the Exit Setup confirmation
+    Then the screen title should be "License Agreement"
+    Then Close Application
 ```
 
-`Automation/automation-pageobjects/qgls/SignInPage.js`
+- **Header:** strict Gherkin rejects `@author: SakthiBala` and `Feature :`. Before generation, [featureSource.js](Config/scripts/featureSource.js) copies the listed files into the git-ignored `.features-src/<product>/`, normalising those lines (`@author:SakthiBala`, `Feature:`). Line numbers are unchanged, so reports point at the original lines.
+- **`Given Launch Application`** is the first step of every scenario. It waits for the application's first window.
+- **`Then Close Application`** is the last step of every scenario. It closes the application through its own UI, using the handler the product registers with `registerCloseHandler(product, fn)` from [commonSteps.js](Config/scripts/commonSteps.js). The Installer handler closes the window and answers **Yes** on the in-screen "Exit Setup?" popup. If the scenario already exited the application, the step simply checks that it is gone.
 
-```js
-class SignInPage {
-  constructor(window) { this.window = window; }
-  get signInButton() { return this.window.getByRole('button', { name: 'Sign in' }); }
-}
-module.exports = { SignInPage };
-```
+### Tags
 
-`Automation/automation-steps/qgls/sign-in.steps.js`
+| Tag | Meaning |
+|---|---|
+| `@installed` | Before the scenario, the product is seeded as already installed in the sandbox: install pointer, server configuration and `qgServerInfo.json`. |
+| `@mysql` | Needs the disposable MySQL server from the test data. It is skipped when `mysql.user` is empty. Databases named `<docbase.prefix>*` and `docbase_meta_info` are dropped before the scenario. |
+| `@slow` | Triples the scenario timeout. Use it for installs, docbase creation and uninstalls. |
 
-```js
-const { Given, Then, expect } = require('../../../Config/scripts/fixtures');
-const { SignInPage } = require('../../automation-pageobjects/qgls/SignInPage');
+### Test data and sandbox
 
-Given('the QGLS application is launched', async ({ window }) => {});
-Then('the sign-in screen is visible', async ({ window }) => {
-  await expect(new SignInPage(window).signInButton).toBeVisible();
-});
-```
+- [Config/testdata.properties](Config/testdata.properties) holds the test data: ports, the MySQL server, the JDK and the docbase prefix.
+- Put machine-specific values, such as MySQL credentials, in `Config/testdata.local.properties`. It is git-ignored, and its values win.
+- Quoted step parameters may reference test data as `${key}`, for example `"${mysql.port}"`. Installer steps also understand `${installer.sandbox}`.
+- Applications are started with `ProgramData` and `LOCALAPPDATA` redirected into `<sandbox.root>\<product>`. The sandbox is recreated before each scenario. Installs, docbases and uninstalls therefore never touch the real installation.
+- Use a disposable MySQL server: the `@mysql` scenarios create and drop databases.
 
-Then list `sign-in.feature` in `qgls-feature.properties`.
+### Steps and page objects
 
+- **Page objects:** `Automation/automation-pageobjects/<product>/`. One class per screen or dialog.
+- **Step definitions and hooks:** `Automation/automation-steps/<product>/`. Import `Given/When/Then/Before/expect` from [fixtures.js](Config/scripts/fixtures.js).
+- After adding a feature file, list it in `<product>-feature.properties`.
 - **Fixtures:**
   - `window` is the application's first window.
   - `electronApp` is the running application. Use `electronApp.evaluate` for main-process checks.
+  - `appEnv` holds extra environment variables for the launch. Set them in a `Before` hook.
 - **App lifecycle:**
-  - Each scenario starts a fresh instance of the application, which is closed afterwards.
-  - If the application blocks closing (for example with a "close?" prompt), it is forced to exit after `launch.closeTimeoutMs`.
-- **Steps scope:** a product's steps are loaded only for that product's features. Steps defined under `automation-steps/qgls` are not visible to `admin-server` features.
+  - Each scenario starts a fresh instance of the application.
+  - If the application is still running after the scenario, it is closed. If closing is blocked, it is forced to exit after `launch.closeTimeoutMs`, and on Windows the whole process tree is killed.
+- **Steps scope:** a product's steps are loaded only for that product's features.
 - **Failures:** a screenshot of the window is attached to failed scenarios.
+
+### Installer coverage
+
+The 10 Installer features are listed in [installer-feature.properties](Automation/automation-features/installer/installer-feature.properties). They cover:
+- launch, splash and branding;
+- the license agreement;
+- service selection;
+- the exit confirmation;
+- the install wizard and installation run;
+- configure (server information, connection, adding a docbase with validation, Licensing Service, removing a docbase);
+- uninstall.
+
+Installation runs use a sandbox server folder. In a non-packaged test build without `adminserver-checksums.json`, they verify that setup refuses to continue.
