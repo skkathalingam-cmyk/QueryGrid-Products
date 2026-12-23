@@ -119,8 +119,8 @@ export async function copyToClipboard(value) {
   if (!copied) throw new Error('Clipboard access is unavailable');
 }
 
-export async function downloadLicFile(client, partitionId) {
-  const payload = createLicensePayload(client, partitionId);
+export async function downloadLicFile(client, partition, secret) {
+  const payload = createLicensePayload(client, partition, secret);
   const content = `${JSON.stringify(payload, null, 2)}\n`;
   const blob = new Blob([content], { type: 'application/octet-stream' });
   const objectUrl = URL.createObjectURL(blob);
@@ -131,22 +131,42 @@ export async function downloadLicFile(client, partitionId) {
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
-export function createLicensePayload(client, partitionId) {
+function derivedExpiryDate({ startDate, validityDays }) {
+  if (!startDate || !Number.isFinite(Number(validityDays))) return '';
+  const date = new Date(`${startDate}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return '';
+  date.setUTCDate(date.getUTCDate() + Number(validityDays));
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Builds the .lic JSON. `partition` must provide `id` and `expiryDate` (yyyy-MM-dd, exclusive).
+ * When `secret` is given (one-time display only) it is embedded in the FLOATING authorization URL;
+ * otherwise the literal `<client_secret>` placeholder is used.
+ */
+export function createLicensePayload(client, partition, secret) {
   if (!client?.id || !client?.licenseKey) throw new Error('License information is unavailable');
   if (!Number.isInteger(client.allocatedCounters) || client.allocatedCounters < 1) {
     throw new Error('License allocated counters must be a positive integer');
   }
+  const partitionId = partition?.id;
+  if (!partitionId) throw new Error('Partition ID is required for a license file');
+  const expiryDate = String(partition.expiryDate || derivedExpiryDate(partition)).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) throw new Error('Partition expiry date is unavailable');
   const payload = {
     format: 'querygrid-license',
     version: LICENSE_VERSION,
     licenseId: client.id,
     licenseKey: client.licenseKey,
-    maxCounters: client.allocatedCounters
+    maxCounters: client.allocatedCounters,
+    partitionId,
+    expiryDate
   };
   if (client.keyStandard === 'FLOATING') {
-    if (!partitionId) throw new Error('Partition ID is required for a FLOATING license');
-    const query = new URLSearchParams({ client_id: client.id });
-    payload.authorizationUrl = `${apiBase}/licenses/${encodeURIComponent(partitionId)}/getcertificate?${query}&client_secret=<client_secret>`;
+    const base = `${apiBase}/licenses/${encodeURIComponent(partitionId)}/getcertificate`;
+    payload.authorizationUrl = secret
+      ? `${base}?${new URLSearchParams({ client_id: client.id, client_secret: secret })}`
+      : `${base}?${new URLSearchParams({ client_id: client.id })}&client_secret=<client_secret>`;
   }
   return payload;
 }

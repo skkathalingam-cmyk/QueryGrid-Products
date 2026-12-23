@@ -6,10 +6,11 @@ const { promisify } = require('util');
 const { app } = require('electron');
 const extractZip = require('extract-zip');
 const { writeInstallerLog, setActiveLogPath } = require('./logger');
-const { setupDocbaseDatabase, sendInstallationProgress, wait } = require('./database');
-const { setInstallBase, getServerVersion, ensureQgServerInfoFile } = require('./configStore');
+const { setupDocbaseDatabase, dropMetadataDatabase, sendInstallationProgress, wait } = require('./database');
+const { setInstallBase, getServerVersion, ensureQgServerInfoFile, getInstallLocationPointerPath, getQgServerInfoPath } = require('./configStore');
 const { secureDirectory } = require('./fsSecurity');
 const { CHECKSUM_MANIFEST_NAME, ADMIN_SETUP_FILE_NAMES, readChecksumManifest, verifySetupFile } = require('./bundleIntegrity');
+const { createRollback, snapshotFile, restoreFile, findTopmostMissingDirectory, removeTreeExcept, listNewEntries } = require('./rollback');
 
 const wait_utils = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 const execFileAsync = promisify(execFile);
@@ -43,7 +44,7 @@ async function waitForInstalledExecutable(executablePath) {
   throw new Error(`The application installer completed but did not create ${executablePath}.`);
 }
 
-async function moveDesktopShortcut(shortcutName, destinationDirectory) {
+async function moveDesktopShortcut(shortcutName, destinationDirectory, rollback) {
   const sourcePath = path.join(app.getPath('desktop'), shortcutName);
   const destinationPath = path.join(destinationDirectory, shortcutName);
   try {
@@ -57,11 +58,12 @@ async function moveDesktopShortcut(shortcutName, destinationDirectory) {
 
   await fs.copyFile(sourcePath, destinationPath);
   await fs.rm(sourcePath);
+  rollback?.add(`restored Desktop shortcut ${sourcePath}`, () => fs.copyFile(destinationPath, sourcePath));
   await writeInstallerLog('INFO', `Moved Desktop shortcut ${sourcePath} to ${destinationPath}.`);
   return destinationPath;
 }
 
-async function installAdminApplications(event, installDirectory, checksumManifest) {
+async function installAdminApplications(event, installDirectory, checksumManifest, rollback) {
   if (process.platform !== 'win32') {
     throw new Error('The bundled Admin Server setup applications can only be installed on Windows.');
   }
@@ -91,7 +93,7 @@ async function installAdminApplications(event, installDirectory, checksumManifes
     await execFileAsync(setupPath, ['/S'], { windowsHide: true });
     await waitForInstalledExecutable(application.executablePath);
 
-    await moveDesktopShortcut(application.shortcutName, installDirectory);
+    await moveDesktopShortcut(application.shortcutName, installDirectory, rollback);
     await fs.rm(setupPath, { force: true });
     await writeInstallerLog('INFO', `Deleted bundled setup executable ${setupPath}.`);
     sendInstallationProgress(
@@ -103,8 +105,8 @@ async function installAdminApplications(event, installDirectory, checksumManifes
   }
 }
 
-async function moveInstallerShortcut(installRoot) {
-  await moveDesktopShortcut('QueryGrid Server.lnk', installRoot);
+async function moveInstallerShortcut(installRoot, rollback) {
+  await moveDesktopShortcut('QueryGrid Server.lnk', installRoot, rollback);
 }
 
 function getChecksumManifestPath() {
@@ -149,7 +151,7 @@ async function findAdminServerBundle() {
   throw new Error(`adminserver_win.zip was not found beside the installer or in Desktop/Downloads folders. Checked: ${candidateDirectories.join(', ')}`);
 }
 
-async function copyAdminServerBundle(bundlePath, installDirectory) {
+async function copyAdminServerBundle(bundlePath, installDirectory, rollback) {
   const stagingDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'querygrid-admin-server-'));
   try {
     await extractZip(bundlePath, { dir: stagingDirectory });
@@ -157,6 +159,13 @@ async function copyAdminServerBundle(bundlePath, installDirectory) {
     if (extractedEntries.length === 0) {
       throw new Error('adminserver_win.zip did not contain any files.');
     }
+    // Only entries this copy adds are undone; files already present in the install directory are left alone.
+    const newEntries = await listNewEntries(stagingDirectory, installDirectory);
+    rollback?.add(`removed ${newEntries.length} Admin Server bundle entries copied to ${installDirectory}`, async () => {
+      for (const entry of newEntries) {
+        await fs.rm(entry, { recursive: true, force: true });
+      }
+    });
     await fs.cp(stagingDirectory, installDirectory, { recursive: true, force: true });
   } finally {
     await fs.rm(stagingDirectory, { recursive: true, force: true });
@@ -174,6 +183,7 @@ async function installQueryGridServer(event, installationOptions) {
   const configPath = path.join(configDirectory, 'querygrid_server.config.properties');
   const logPath = path.join(logDirectory, 'server_install.log');
   setActiveLogPath(logPath);
+  const rollback = createRollback(writeInstallerLog);
 
   try {
     await writeInstallerLog('INFO', 'Starting QueryGrid Server installation.');
@@ -182,9 +192,22 @@ async function installQueryGridServer(event, installationOptions) {
     await wait_utils(450);
 
     // Remembered so configure/uninstall/docbase operations target the same directory the user selected here.
+    const pointerSnapshot = await snapshotFile(getInstallLocationPointerPath());
+    rollback.add(`restored the install location pointer ${pointerSnapshot.filePath}`, () => restoreFile(pointerSnapshot));
     await setInstallBase(installBase);
 
     const installBaseExisted = await fs.readdir(installBase).then((entries) => entries.length > 0, () => false);
+    // Only directories this run creates are removed on failure; the log directory is kept so the failure can be diagnosed.
+    const createdDirectories = [];
+    for (const directory of [installDirectory, configDirectory, logDirectory]) {
+      const created = await findTopmostMissingDirectory(installBase, directory);
+      if (created && !createdDirectories.includes(created)) createdDirectories.push(created);
+    }
+    rollback.add(`removed directories created by this installation (${createdDirectories.join(', ') || 'none'})`, async () => {
+      for (const directory of createdDirectories) {
+        await removeTreeExcept(directory, logDirectory);
+      }
+    });
     await fs.mkdir(installDirectory, { recursive: true });
     await fs.mkdir(configDirectory, { recursive: true });
     await fs.mkdir(logDirectory, { recursive: true });
@@ -202,14 +225,16 @@ async function installQueryGridServer(event, installationOptions) {
     sendInstallationProgress(event, 60, 'Copying QueryGrid Admin Server...', 'Locating adminserver_win.zip beside the installer or in Desktop/Downloads folders.');
     const adminServerBundle = await findAdminServerBundle();
     await writeInstallerLog('INFO', `Extracting Admin Server bundle from ${adminServerBundle}.`);
-    await copyAdminServerBundle(adminServerBundle, installDirectory);
+    await copyAdminServerBundle(adminServerBundle, installDirectory, rollback);
     await writeInstallerLog('INFO', `Copied Admin Server bundle contents to ${installDirectory}.`);
     sendInstallationProgress(event, 65, 'Admin Server files copied.', `Copied bundle contents to ${installDirectory}.`);
-    await installAdminApplications(event, installDirectory, checksumManifest);
-    await moveInstallerShortcut(installRoot);
+    await installAdminApplications(event, installDirectory, checksumManifest, rollback);
+    await moveInstallerShortcut(installRoot, rollback);
     sendInstallationProgress(event, 76, 'Installer shortcut moved.', `Moved the QueryGrid Server shortcut to ${installRoot}.`);
 
-    await setupDocbaseDatabase(event, database);
+    await setupDocbaseDatabase(event, database, {
+      onCreated: () => rollback.add('dropped the docbase_meta_info database created by this installation', () => dropMetadataDatabase(database)),
+    });
 
     const config = [
       `SERVER_VERSION = ${serverVersion}`,
@@ -219,8 +244,12 @@ async function installQueryGridServer(event, installationOptions) {
       `DB_PORT = ${database.port}`,
       '',
     ].join('\r\n');
+    const configSnapshot = await snapshotFile(configPath);
+    rollback.add(`restored ${configPath}`, () => restoreFile(configSnapshot));
     await fs.writeFile(configPath, config, 'utf8');
     await writeInstallerLog('INFO', `Wrote configuration file: ${configPath}`);
+    const serverInfoSnapshot = await snapshotFile(getQgServerInfoPath());
+    rollback.add(`restored ${serverInfoSnapshot.filePath}`, () => restoreFile(serverInfoSnapshot));
     const serverInfoPath = await ensureQgServerInfoFile();
     await writeInstallerLog('INFO', `Ensured docbase status file exists: ${serverInfoPath}`);
 
@@ -231,6 +260,7 @@ async function installQueryGridServer(event, installationOptions) {
     await writeInstallerLog('INFO', 'Installation completed successfully.');
 
     sendInstallationProgress(event, 100, 'Installation completed successfully.', `Saved installation log: ${logPath}`);
+    rollback.clear();
 
     return {
       success: true,
@@ -240,7 +270,8 @@ async function installQueryGridServer(event, installationOptions) {
     };
   } catch (error) {
     await writeInstallerLog('ERROR', `Installation failed: ${error.message}`);
-    return { success: false, message: error.message };
+    const rollbackFailures = await rollback.run();
+    return { success: false, message: error.message, rolledBack: rollbackFailures.length === 0, logPath };
   }
 }
 

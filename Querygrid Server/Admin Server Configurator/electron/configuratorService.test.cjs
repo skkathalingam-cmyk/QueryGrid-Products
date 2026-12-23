@@ -4,7 +4,7 @@ const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
-const { getDocbasePorts, buildSchemaDropArguments, runAdminServerSchemaDrop } = require('./configuratorService')
+const { getDocbasePorts, buildSchemaDropArguments, runAdminServerSchemaDrop, replaceAdminServerFiles } = require('./configuratorService')
 const { assertNotUserWritable } = require('./fsSecurity')
 
 test('refuses to run scripts that ordinary users can modify', { skip: process.platform !== 'win32' }, async () => {
@@ -81,6 +81,72 @@ test('schema drop fails when the application exits with an error', async () => {
     await assert.rejects(runAdminServerSchemaDrop({
       javaExecutable: 'java', jarPath: path.join(directory, 'adminserver.jar'), logPath: path.join(directory, 'drop.log'), spawnProcess,
     }), /exit code 1/)
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+async function makeDocbase(directory) {
+  const docbaseRoot = path.join(directory, 'doc1')
+  await fs.mkdir(path.join(docbaseRoot, 'tomcat', 'serverapps'), { recursive: true })
+  await fs.mkdir(path.join(docbaseRoot, 'admin_server'), { recursive: true })
+  await fs.writeFile(path.join(docbaseRoot, 'tomcat', 'serverapps', 'adminserver.jar'), 'old jar')
+  await fs.writeFile(path.join(docbaseRoot, 'admin_server', 'state.txt'), 'old state')
+  const newJar = path.join(directory, 'new-adminserver.jar')
+  await fs.writeFile(newJar, 'new jar')
+  return { docbaseRoot, newJar, jarPath: path.join(docbaseRoot, 'tomcat', 'serverapps', 'adminserver.jar') }
+}
+
+test('a failed Admin Server install restores the previous jar and admin_server folder', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'qg-replace-'))
+  try {
+    const { docbaseRoot, newJar, jarPath } = await makeDocbase(directory)
+    await assert.rejects(replaceAdminServerFiles({
+      docbaseRoot,
+      newJarPath: newJar,
+      beforeCommit: async () => {
+        assert.equal(await fs.readFile(jarPath, 'utf8'), 'new jar')
+        throw new Error('qgServerInfo.json is locked')
+      },
+      log: () => {},
+    }), /locked/)
+    assert.equal(await fs.readFile(jarPath, 'utf8'), 'old jar')
+    assert.equal(await fs.readFile(path.join(docbaseRoot, 'admin_server', 'state.txt'), 'utf8'), 'old state')
+    assert.deepEqual((await fs.readdir(path.dirname(jarPath))).sort(), ['adminserver.jar'])
+    assert.deepEqual((await fs.readdir(docbaseRoot)).sort(), ['admin_server', 'tomcat'])
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('a successful Admin Server install replaces the files and deletes the backups', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'qg-replace-'))
+  try {
+    const { docbaseRoot, newJar, jarPath } = await makeDocbase(directory)
+    await replaceAdminServerFiles({ docbaseRoot, newJarPath: newJar, log: () => {} })
+    assert.equal(await fs.readFile(jarPath, 'utf8'), 'new jar')
+    assert.deepEqual(await fs.readdir(path.dirname(jarPath)), ['adminserver.jar'])
+    assert.deepEqual(await fs.readdir(docbaseRoot), ['tomcat'])
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('Admin Server removal keeps the jar when the status update fails', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'qg-replace-'))
+  try {
+    const { docbaseRoot, jarPath } = await makeDocbase(directory)
+    await assert.rejects(replaceAdminServerFiles({
+      docbaseRoot,
+      beforeCommit: async () => { throw new Error('No server information was found for doc1.') },
+      log: () => {},
+    }), /No server information/)
+    assert.equal(await fs.readFile(jarPath, 'utf8'), 'old jar')
+    assert.equal(await fs.readFile(path.join(docbaseRoot, 'admin_server', 'state.txt'), 'utf8'), 'old state')
+
+    await replaceAdminServerFiles({ docbaseRoot, log: () => {} })
+    assert.deepEqual(await fs.readdir(path.dirname(jarPath)), [])
+    assert.deepEqual(await fs.readdir(docbaseRoot), ['tomcat'])
   } finally {
     await fs.rm(directory, { recursive: true, force: true })
   }

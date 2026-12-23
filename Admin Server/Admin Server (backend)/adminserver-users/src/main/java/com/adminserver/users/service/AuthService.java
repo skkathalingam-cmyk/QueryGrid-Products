@@ -103,12 +103,13 @@ public class AuthService {
         if (license != null) { licenses.putIfAbsent(license.getObjectId(), license); }
     }
 
-    private static boolean isLicenseExpired(LicenseRecords license) {
+    static boolean isLicenseExpired(LicenseRecords license) {
         if (license.isExpired()) { return true; }
         String expiration = license.getLicenseExpiration();
         if (expiration == null || expiration.isBlank()) { return true; }
         try {
-            return LocalDate.parse(expiration, LICENSE_EXPIRATION_FORMAT).isBefore(LocalDate.now());
+            // licenseExpiration is exclusive: the license is no longer valid on that date.
+            return !LocalDate.now().isBefore(LocalDate.parse(expiration, LICENSE_EXPIRATION_FORMAT));
         } catch (DateTimeParseException exception) {
             return true;
         }

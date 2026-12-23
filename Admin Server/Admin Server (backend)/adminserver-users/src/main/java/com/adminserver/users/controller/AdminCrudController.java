@@ -76,6 +76,11 @@ public class AdminCrudController {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", exception.getMessage()));
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidRequest(IllegalArgumentException exception) {
+        return ResponseEntity.badRequest().body(Map.of("error", String.valueOf(exception.getMessage())));
+    }
+
     private static EntityModel model(String resource) {
         return switch (resource) {
             case "users" -> EntityModel.USERS;

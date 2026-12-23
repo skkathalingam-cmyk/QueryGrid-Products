@@ -253,18 +253,18 @@ export default function App() {
         ? updatePartitionAllocation({ ...item, clients: [client, ...item.clients] })
         : item));
       setIssueOpen(false);
-      setOneTime({ client, clientSecret, partitionId: selectedId, regenerated: false });
+      setOneTime({ client, clientSecret, partitionId: selectedId, partition: selectedPartition, regenerated: false });
       return;
     }
     const issued = await qglsApi.createClient(auth, selectedPartition.id, data);
     await refreshPartitions();
     setIssueOpen(false);
-    setOneTime({ ...issued, partitionId: selectedPartition.id, regenerated: false });
+    setOneTime({ ...issued, partitionId: selectedPartition.id, partition: selectedPartition, regenerated: false });
   }
 
   async function download(client) {
     try {
-      await downloadLicFile(client, selectedPartition?.id);
+      await downloadLicFile(client, selectedPartition);
       toast('License downloaded', 'querygrid-license.lic saved.');
     } catch (error) {
       toast('Download failed', error.message, 'error');
@@ -331,14 +331,14 @@ export default function App() {
         if (demoMode) {
           const clientSecret = `qgls_sec_${randomHex(16)}`;
           setSelectedClient(null);
-          setOneTime({ client, clientSecret, partitionId: selectedPartition.id, regenerated: true });
+          setOneTime({ client, clientSecret, partitionId: selectedPartition.id, partition: selectedPartition, regenerated: true });
           toast('Client secret regenerated', 'Preview only; no backend secret was changed.');
           return;
         }
         const issued = await qglsApi.regenerateSecret(auth, selectedPartition.id, client.id);
         setSelectedClient(null);
         await refreshPartitions();
-        setOneTime({ ...issued, partitionId: selectedPartition.id, regenerated: true });
+        setOneTime({ ...issued, partitionId: selectedPartition.id, partition: selectedPartition, regenerated: true });
         toast('Client secret regenerated', 'Copy and store the new secret now.');
       }
     });

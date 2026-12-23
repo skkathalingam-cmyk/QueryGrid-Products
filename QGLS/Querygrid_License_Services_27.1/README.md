@@ -55,7 +55,7 @@ The service listens on `127.0.0.1` only (`server.address` in `application.proper
   * `POST .../clients/{clientId}/secret` – regenerate the client secret (FLOATING only; SIMPLE and CRYPTO return HTTP 400)
   * `GET .../clients/{clientId}/license` – download `querygrid-license.lic`
 * **Client endpoints** (no admin login):
-  * Floating authorization URL: `GET /qg-ls/licenses/{partitionId}/getcertificate?client_id=<client_id>&client_secret=<client_secret>` → `.lic` JSON
+  * Floating authorization URL: `GET /qg-ls/licenses/{partitionId}/getcertificate?client_id=<client_id>&client_secret=<client_secret>` → `.lic` JSON (200); HTTP 401 for unknown/deleted clients or a wrong/rotated secret; HTTP 403 when the partition has expired or is not yet active
   * Key verification (CRYPTO utilization): `POST /qg-ls/licenses/{partitionId}/verify` with `{"clientId":"<id>","licenseKey":"<key>"}`. No client secret is required or generated for CRYPTO. Partition validity and the server-derived cryptographic key are still checked.
   * FLOATING verification through `/verify` still requires `clientId`, `clientSecret`, and `licenseKey`.
   * SIMPLE remains intended for offline use. If `/verify` is called, it uses only `clientId` and `licenseKey`, checking key validity and partition dates.
@@ -89,16 +89,19 @@ No license keys need to be reissued. Do not drop the column: FLOATING still requ
   "version": 27.1,
   "licenseId": "a9c48fb01db6487f99ce99d0",
   "licenseKey": "4A9C-8E2F-1B7D-6A0F-93E5",
-  "maxCounters": 10
+  "maxCounters": 10,
+  "partitionId": "5f0c2b7e9a1d4c3b8e6f7a21",
+  "expiryDate": "2027-01-31"
 }
 ```
 
 `maxCounters` is the number of counters allocated to this client license, not the parent partition's total counter pool.
+`partitionId` is the parent partition and `expiryDate` (ISO `yyyy-MM-dd`) is the partition expiry date. It is exclusive: the license is invalid on and after that date.
 
 FLOATING certificates and downloads additionally include `authorizationUrl`, for example
 `http://localhost:8443/qg-ls/licenses/<partitionId>/getcertificate?client_id=<clientId>&client_secret=<client_secret>`.
 The host, port, and context path come from the request (or the selected frontend service).
-Downloaded files and their UI preview contain the literal `<client_secret>` placeholder; replace it with the URL-encoded client secret supplied separately.
+Downloaded files and their UI preview contain the literal `<client_secret>` placeholder; replace it with the URL-encoded client secret supplied separately. The only exception is the UI's one-time secret dialog (after issuing a FLOATING client or regenerating its secret), whose `Download .lic` action embeds the new, URL-encoded secret.
 The authenticated `getcertificate` JSON response instead includes the URL-encoded secret supplied in that request, so its authorization URL is ready to use.
 Treat that response as sensitive; it is returned with `Cache-Control: no-store`. The secret remains stored only as a hash, and is not recovered or included in later admin downloads.
 SIMPLE and CRYPTO licenses omit `authorizationUrl`.

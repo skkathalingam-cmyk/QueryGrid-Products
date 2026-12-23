@@ -16,7 +16,7 @@ export default function UninstallScreen({ onPrevious }) {
   const [connectionResult, setConnectionResult] = useState(null);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [removeCompanionApplications, setRemoveCompanionApplications] = useState(false);
-  const [uninstallation, setUninstallation] = useState({ progress: 0, status: '', logs: [], error: '' });
+  const [uninstallation, setUninstallation] = useState({ progress: 0, status: '', logs: [], error: '', failed: false });
   const [hasStartedUninstall, setHasStartedUninstall] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
@@ -55,7 +55,7 @@ export default function UninstallScreen({ onPrevious }) {
       'INFO',
       `User initiated uninstallation using database host ${database.host}:${database.port}; companion application removal ${removeCompanionApplications ? 'enabled' : 'disabled'}.`
     );
-    setUninstallation({ progress: 0, status: 'Starting uninstallation...', logs: [], error: '' });
+    setUninstallation({ progress: 0, status: 'Starting uninstallation...', logs: [], error: '', failed: false });
     setStep(STEP_PROGRESS);
     setHasStartedUninstall(true);
   };
@@ -71,13 +71,14 @@ export default function UninstallScreen({ onPrevious }) {
         progress: update.progress,
         status: update.status,
         logs: update.log ? [...current.logs, update.log] : current.logs,
+        failed: current.failed || Boolean(update.failed),
       }));
     });
 
     const runUninstall = async () => {
       const result = await window.electronAPI.uninstallQueryGridServer(database, removeCompanionApplications);
       if (result.cancelled) {
-        setUninstallation({ progress: 0, status: '', logs: [], error: '' });
+        setUninstallation({ progress: 0, status: '', logs: [], error: '', failed: false });
         setStep(STEP_TEST_CONNECTION);
       } else if (result.success && removeCompanionApplications) {
         await window.electronAPI.closeApp({
@@ -86,7 +87,7 @@ export default function UninstallScreen({ onPrevious }) {
           logTarget: 'uninstall',
         });
       } else if (!result.success) {
-        setUninstallation((current) => ({ ...current, error: result.message, status: '' }));
+        setUninstallation((current) => ({ ...current, progress: 100, failed: true, error: result.message, status: '' }));
       }
       setHasStartedUninstall(false);
     };
@@ -151,7 +152,7 @@ export default function UninstallScreen({ onPrevious }) {
               </label>
             </>
           )}
-          {step === STEP_PROGRESS && <InstallationProgressStep {...uninstallation} introText="Uninstalling QueryGrid Server. This may take a few moments." />}
+          {step === STEP_PROGRESS && <InstallationProgressStep {...uninstallation} introText="Uninstalling QueryGrid Server. This may take a few moments." errorLabel="Uninstallation failed" />}
         </div>
 
         <div className="content-footer">
@@ -163,7 +164,13 @@ export default function UninstallScreen({ onPrevious }) {
                 <button className="btn btn-primary" onClick={startUninstall} disabled={!canStartUninstall}>Uninstall</button>
               </>
             )}
-            {step === STEP_PROGRESS && uninstallation.progress === 100 && !uninstallation.error && (
+            {step === STEP_PROGRESS && !hasStartedUninstall && (uninstallation.failed || uninstallation.error) && (
+              <>
+                <button className="btn btn-secondary" onClick={onPrevious}>Back to Home</button>
+                <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp({ reason: 'Uninstallation failed and the installer was closed by the user.', level: 'WARN', logTarget: 'uninstall' })}>Close</button>
+              </>
+            )}
+            {step === STEP_PROGRESS && uninstallation.progress === 100 && !uninstallation.failed && !uninstallation.error && (
               <>
                 <button className="btn btn-secondary" onClick={onPrevious}>Back to Home</button>
                 <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp({ reason: 'Uninstallation finished and the installer was closed by the user.', level: 'INFO', logTarget: 'uninstall' })}>Finish</button>

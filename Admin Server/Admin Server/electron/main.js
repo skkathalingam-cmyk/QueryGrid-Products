@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('path')
 const { getDocbases, createServerClient } = require('./server-api.cjs')
 const { isAllowedAuthorizationUrl } = require('./url-policy.cjs')
+const { completeAuthorizationUrl, isIncompleteAuthorizationUrl, licenseUpdatesFromDocument } = require('./license-utils.cjs')
 
 let mainWindow
 let closePromptOpen = false
@@ -11,9 +12,7 @@ let pendingClosePrompt = false
 const serverClient = createServerClient()
 
 async function importLicenseKey(objectId) {
-  if (typeof objectId !== 'string' || !/^[A-Za-z0-9_-]{1,30}$/.test(objectId)) {
-    throw new Error('Invalid license record ID.')
-  }
+  validateLicenseObjectId(objectId)
   const selection = await dialog.showOpenDialog(mainWindow, {
     title: 'Add License Key',
     properties: ['openFile'],
@@ -33,54 +32,37 @@ async function importLicenseKey(objectId) {
   let licenseFile
   try { licenseFile = JSON.parse(await fs.promises.readFile(filePath, 'utf8')) }
   catch { throw new Error('The license file must contain valid QueryGrid license JSON.') }
-  if (!licenseFile || licenseFile.format !== 'querygrid-license' || licenseFile.version !== 27.1) {
-    throw new Error('The license file must use the QueryGrid license format version 27.1.')
-  }
-  if (typeof licenseFile.licenseId !== 'string' || !licenseFile.licenseId.trim()
-      || licenseFile.licenseId.trim().length > 128) {
-    throw new Error('The license file must contain a valid service licenseId.')
-  }
-  if (typeof licenseFile.licenseKey !== 'string' || !licenseFile.licenseKey.trim()
-      || licenseFile.licenseKey.trim().length > 64) {
-    throw new Error('The license file must contain a licenseKey of 1 to 64 characters.')
-  }
-  if (!Number.isInteger(licenseFile.maxCounters) || licenseFile.maxCounters < 0
-      || licenseFile.maxCounters > 2147483647) {
-    throw new Error('The license file must contain a non-negative 32-bit integer maxCounters value.')
-  }
-  let authorizationUrl
-  if (licenseFile.authorizationUrl != null && typeof licenseFile.authorizationUrl !== 'string') {
-    throw new Error('The license file authorizationUrl must be a string.')
-  }
-  if (licenseFile.authorizationUrl?.trim()) {
-    authorizationUrl = licenseFile.authorizationUrl.trim()
-    if (authorizationUrl.length > 4096) {
-      throw new Error('The license file authorizationUrl must not exceed 4096 characters.')
-    }
-    let parsedAuthorizationUrl
-    try { parsedAuthorizationUrl = new URL(authorizationUrl) }
-    catch { throw new Error('The license file authorizationUrl must be a valid URL.') }
-    if (!isAllowedAuthorizationUrl(parsedAuthorizationUrl)) {
-      throw new Error('The license file authorizationUrl must use HTTPS, or HTTP on localhost.')
-    }
-  }
-  const licenseUpdates = { licenseKey: licenseFile.licenseKey.trim(),
-    externalLicenseId: licenseFile.licenseId.trim(), maxCounters: licenseFile.maxCounters,
-    licenseAuthURL: authorizationUrl || null }
-  return serverClient.crud({ resource: 'licenses', method: 'PUT', objectId,
-    data: licenseUpdates })
+  const { updates, authorizationUrl } = licenseUpdatesFromDocument(licenseFile)
+  const result = await serverClient.crud({ resource: 'licenses', method: 'PUT', objectId,
+    data: { ...updates, licenseAuthURL: authorizationUrl } })
+  return { ...result, authorizationIncomplete: isIncompleteAuthorizationUrl(authorizationUrl) }
 }
 
-async function getLicenseCertificate(authorizationUrl) {
+function validateLicenseObjectId(objectId) {
+  if (typeof objectId !== 'string' || !/^[A-Za-z0-9_-]{1,30}$/.test(objectId)) {
+    throw new Error('Invalid license record ID.')
+  }
+}
+
+function completedAuthorizationUrl(authorizationUrl, clientSecret) {
   if (typeof authorizationUrl !== 'string' || !authorizationUrl.trim() || authorizationUrl.length > 4096) {
     throw new Error('Enter a valid authorization URL.')
   }
+  const completed = completeAuthorizationUrl(authorizationUrl.trim(), clientSecret)
   let url
-  try { url = new URL(authorizationUrl.trim()) }
+  try { url = new URL(completed) }
   catch { throw new Error('Enter a valid authorization URL.') }
   if (!isAllowedAuthorizationUrl(url)) {
     throw new Error('Authorization URLs must use HTTPS, or HTTP on localhost.')
   }
+  return { completed, url }
+}
+
+// Accepts the legacy string argument or { authorizationUrl, clientSecret }; the secret replaces the
+// <client_secret> placeholder and is never logged or returned separately.
+async function getLicenseCertificate(request) {
+  const { authorizationUrl, clientSecret } = typeof request === 'string' ? { authorizationUrl: request } : request || {}
+  const { completed, url } = completedAuthorizationUrl(authorizationUrl, clientSecret)
 
   let response
   try {
@@ -89,6 +71,8 @@ async function getLicenseCertificate(authorizationUrl) {
   } catch {
     throw new Error('Unable to reach the certificate service or the request timed out.')
   }
+  if (response.status === 401) throw new Error('The Licensing Service rejected the client credentials (HTTP 401). Check the client secret.')
+  if (response.status === 403) throw new Error('The license partition is expired or not yet active (HTTP 403).')
   if (!response.ok) throw new Error(`Certificate service returned HTTP ${response.status}.`)
   const contentLength = Number(response.headers.get('content-length'))
   if (Number.isFinite(contentLength) && contentLength > 65536) {
@@ -101,9 +85,32 @@ async function getLicenseCertificate(authorizationUrl) {
   let certificate
   try { certificate = JSON.parse(responseText) }
   catch { throw new Error('The certificate service must return valid JSON.') }
-  return JSON.stringify(certificate, null, 2)
+  return { certificateJson: JSON.stringify(certificate, null, 2), authorizationUrl: completed }
 }
 
+async function saveLicenseCertificate(request) {
+  const { objectId, certificateJson, authorizationUrl } = request || {}
+  validateLicenseObjectId(objectId)
+  if (typeof certificateJson !== 'string' || certificateJson.length > 65536) {
+    throw new Error('Get the certificate before saving it.')
+  }
+  if (isIncompleteAuthorizationUrl(authorizationUrl)) {
+    throw new Error('Enter the client secret and get the certificate again before saving it.')
+  }
+  const { completed } = completedAuthorizationUrl(authorizationUrl)
+  let certificate
+  try { certificate = JSON.parse(certificateJson) }
+  catch { throw new Error('The certificate JSON is invalid.') }
+  const { updates } = licenseUpdatesFromDocument(certificate, { source: 'certificate',
+    requireVersion: false, requireMaxCounters: false })
+  return serverClient.crud({ resource: 'licenses', method: 'PUT', objectId,
+    data: { ...updates, licenseAuthURL: completed } })
+}
+
+async function syncLicense(objectId) {
+  if (objectId != null) validateLicenseObjectId(objectId)
+  return serverClient.syncLicenses(objectId ?? null)
+}
 function createWindow() {
   const window = new BrowserWindow({ width: 1180, height: 800, minWidth: 520, minHeight: 640, backgroundColor: '#F5F7FB', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
   mainWindow = window
@@ -147,7 +154,9 @@ app.whenReady().then(() => {
     'server:crud': payload => serverClient.crud(payload),
     'server:console': command => serverClient.executeCommand(command),
     'license:import-key': objectId => importLicenseKey(objectId),
-    'license:get-certificate': authorizationUrl => getLicenseCertificate(authorizationUrl),
+    'license:get-certificate': request => getLicenseCertificate(request),
+    'license:save-certificate': request => saveLicenseCertificate(request),
+    'license:sync': objectId => syncLicense(objectId),
     'server:logout': () => serverClient.logout() })) {
     ipcMain.handle(channel, async (event, payload) => {
       if (event.sender !== mainWindow?.webContents) return { ok: false, error: 'Unauthorized window.' }

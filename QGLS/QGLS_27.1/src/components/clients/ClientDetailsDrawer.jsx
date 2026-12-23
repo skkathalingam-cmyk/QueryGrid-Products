@@ -16,7 +16,7 @@ export default function ClientDetailsDrawer({ partition, client, onClose, onDown
   const floatingUrl = qglsApi.getCertificate(partition.id, client.id, '<client_secret>');
   const usesClientSecret = client.keyStandard === 'FLOATING';
   const verifyBody = JSON.stringify({ clientId: client.id, licenseKey: client.licenseKey }, null, 2);
-  const licenseFile = JSON.stringify(createLicensePayload(client, partition.id), null, 2);
+  const licenseFile = JSON.stringify(createLicensePayload(client, partition), null, 2);
   return (
     <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="client-detail-title">

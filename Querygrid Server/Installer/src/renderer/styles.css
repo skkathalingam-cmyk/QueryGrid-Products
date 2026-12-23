@@ -418,6 +418,14 @@ body {
   font-weight: 600;
 }
 
+.installation-log .installation-log-error {
+  color: var(--qg-error);
+}
+
+.installation-progress-fill.installation-progress-fill-error {
+  background: var(--qg-error-mark);
+}
+
 .welcome-intro {
   font-size: 13px;
   color: var(--qg-error);

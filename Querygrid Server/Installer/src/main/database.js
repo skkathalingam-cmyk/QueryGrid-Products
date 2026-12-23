@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 const { writeInstallerLog } = require('./logger');
+const { dropDatabase } = require('./rollback');
 
 const wait = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 
@@ -7,7 +8,8 @@ function sendInstallationProgress(event, progress, status, log) {
   event.sender.send('installation-progress', { progress, status, log });
 }
 
-async function setupDocbaseDatabase(event, database) {
+// onCreated runs as soon as this call has created docbase_meta_info, so a failed install can drop it again.
+async function setupDocbaseDatabase(event, database, { onCreated } = {}) {
   let connection;
 
   try {
@@ -33,6 +35,7 @@ async function setupDocbaseDatabase(event, database) {
 
     await writeInstallerLog('INFO', 'Creating database docbase_meta_info.');
     await connection.query('CREATE DATABASE docbase_meta_info');
+    if (onCreated) onCreated();
     await writeInstallerLog('INFO', 'Database docbase_meta_info created successfully.');
 
     sendInstallationProgress(event, 80, 'Executing SQL Commands...', 'Created database docbase_meta_info.');
@@ -77,6 +80,21 @@ async function setupDocbaseDatabase(event, database) {
   }
 }
 
+async function dropMetadataDatabase(database) {
+  const connection = await mysql.createConnection({
+    host: database.host.trim(),
+    port: Number(database.port),
+    user: database.username.trim(),
+    password: database.password,
+    connectTimeout: 10000,
+  });
+  try {
+    await dropDatabase(connection, 'docbase_meta_info');
+  } finally {
+    await connection.end();
+  }
+}
+
 async function testMySQLConnection(host, port, username, password) {
   let connection;
 
@@ -104,6 +122,7 @@ async function testMySQLConnection(host, port, username, password) {
 
 module.exports = {
   setupDocbaseDatabase,
+  dropMetadataDatabase,
   testMySQLConnection,
   sendInstallationProgress,
   wait,

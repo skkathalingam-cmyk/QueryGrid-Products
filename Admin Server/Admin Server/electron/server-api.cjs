@@ -9,7 +9,7 @@ const SERVER_VERSION = '27.1'
 // pointer written by the Installer, then the default install base.
 function resolveServerInfoPath() {
   if (process.env.QUERYGRID_SERVER_INFO) return process.env.QUERYGRID_SERVER_INFO
-  let installBase = DEFAULT_INSTALL_BASE
+  let installBase
   try {
     const pointerPath = path.join(process.env.ProgramData || 'C:\\ProgramData', 'QueryGrid', 'installLocation.txt')
     installBase = readFileSync(pointerPath, 'utf8').trim() || DEFAULT_INSTALL_BASE
@@ -40,6 +40,18 @@ async function getDocbases() {
   }).sort((first, second) => first.name.localeCompare(second.name))
   if (!docbases.length) throw new Error('No docbases with valid server ports were found in qgServerInfo.json.')
   return docbases
+}
+
+// Validation failures carry { error } or { message }; Spring's default error page body is not user-facing.
+async function responseErrorMessage(response) {
+  try {
+    const body = JSON.parse(await response.text())
+    if (typeof body?.message === 'string' && body.message.trim()) return body.message.trim()
+    if (typeof body?.error === 'string' && body.error.trim() && body.timestamp === undefined) return body.error.trim()
+  } catch {
+    return ''
+  }
+  return ''
 }
 
 function createServerClient() {
@@ -86,7 +98,8 @@ function createServerClient() {
         throw new Error('Sign-in was denied. Check your credentials and administrator or executor-group access.')
       }
       if (response.status === 403) throw new Error('The server rejected the session security token. Please try signing in again.')
-      throw new Error(`The admin server could not complete this request (HTTP ${response.status}).`)
+      throw new Error(await responseErrorMessage(response)
+        || `The admin server could not complete this request (HTTP ${response.status}).`)
     }
     return response
   }
@@ -145,6 +158,11 @@ function createServerClient() {
     if (!path || !['GET', 'POST', 'PUT', 'DELETE'].includes(verb)) {
       throw new Error('Unsupported CRUD resource or HTTP method.')
     }
+    if (objectId != null && (typeof objectId !== 'string' || !objectId)) {
+      throw new Error('Invalid record ID.')
+    }
+    if (verb === 'POST' && objectId) throw new Error('New records are created without a record ID.')
+    if ((verb === 'PUT' || verb === 'DELETE') && !objectId) throw new Error('A record ID is required to update or delete.')
     if (!activeSession) {
       const error = new Error('Your session expired after 30 minutes of inactivity. Sign in again to continue.')
       error.code = 'SESSION_EXPIRED'
@@ -166,6 +184,23 @@ function createServerClient() {
       statusText: response.statusText,
       data: response.status === 204 ? null : await response.json(),
     }
+  }
+
+  // objectId null/undefined synchronizes every license that has an authorization URL (contract C5).
+  async function syncLicenses(objectId) {
+    if (objectId != null && (typeof objectId !== 'string' || !/^[A-Za-z0-9_-]{1,30}$/.test(objectId))) {
+      throw new Error('Invalid license record ID.')
+    }
+    if (!activeSession) {
+      const error = new Error('Your session expired after 30 minutes of inactivity. Sign in again to continue.')
+      error.code = 'SESSION_EXPIRED'
+      throw error
+    }
+    const token = await getCsrf(activeSession)
+    const route = objectId == null ? '/api/licenses/sync' : `/api/licenses/${encodeURIComponent(objectId)}/sync`
+    const response = await request(activeSession, route, { method: 'POST', headers: { [token.headerName]: token.token } })
+    try { return await response.json() }
+    catch { throw new Error('The admin server returned an invalid license sync response.') }
   }
 
   async function executeCommand(command) {
@@ -211,7 +246,7 @@ function createServerClient() {
       sessionInstance: info.sessionInstance, baseUrl: state.baseUrl }
   }
 
-  return { login, logout, getDirectory, checkSession, crud, executeCommand }
+  return { login, logout, getDirectory, checkSession, crud, syncLicenses, executeCommand }
 }
 
 module.exports = { getDocbases, createServerClient, resolveServerInfoPath }

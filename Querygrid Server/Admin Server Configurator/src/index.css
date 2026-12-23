@@ -616,6 +616,10 @@ body {
   transition: width 0.25s ease;
 }
 
+.installation-progress-fill.installation-progress-fill-error {
+  background: var(--qg-error-mark);
+}
+
 .installation-progress-percent {
   color: var(--qg-text);
   font-size: 13px;

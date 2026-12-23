@@ -34,7 +34,7 @@ export default function ConfigureScreen({ onPrevious }) {
   const [qgServerInfo, setQgServerInfo] = useState({});
   const [lsPort, setLsPort] = useState('8443');
   const [removeDocbasePassword, setRemoveDocbasePassword] = useState('');
-  const [configuration, setConfiguration] = useState({ progress: 0, status: '', logs: [], error: '' });
+  const [configuration, setConfiguration] = useState({ progress: 0, status: '', logs: [], error: '', failed: false });
   const [hasStartedConfiguration, setHasStartedConfiguration] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
@@ -160,7 +160,7 @@ export default function ConfigureScreen({ onPrevious }) {
           ? `User initiated docbase removal for ${selectedRemoveDocbase}.`
           : `User initiated Licensing Service configuration for ${selectedLicensingDocbase}.`
     );
-    setConfiguration({ progress: 0, status: 'Starting configuration...', logs: [], error: '' });
+    setConfiguration({ progress: 0, status: 'Starting configuration...', logs: [], error: '', failed: false });
     setStep(STEP_PROGRESS);
     setHasStartedConfiguration(true);
   };
@@ -176,6 +176,7 @@ export default function ConfigureScreen({ onPrevious }) {
         progress: update.progress,
         status: update.status,
         logs: update.log ? [...current.logs, update.log] : current.logs,
+        failed: current.failed || Boolean(update.failed),
       }));
     });
 
@@ -205,7 +206,7 @@ export default function ConfigureScreen({ onPrevious }) {
           });
 
       if (!result.success) {
-        setConfiguration((current) => ({ ...current, error: result.message, status: '' }));
+        setConfiguration((current) => ({ ...current, progress: 100, failed: true, error: result.message, status: '' }));
       } else if (result.systemCredentials) {
         setConfiguration((current) => ({ ...current, systemCredentials: result.systemCredentials }));
       }
@@ -250,7 +251,7 @@ export default function ConfigureScreen({ onPrevious }) {
     setDocbaseValidationError('');
     setSelectedRemoveDocbase('');
     setRemoveDocbasePassword('');
-    setConfiguration({ progress: 0, status: '', logs: [], error: '' });
+    setConfiguration({ progress: 0, status: '', logs: [], error: '', failed: false });
   };
 
   if (!isLoaded) {
@@ -335,6 +336,7 @@ export default function ConfigureScreen({ onPrevious }) {
                 : selectedOption === 'remove'
                   ? 'Removing docbase. This may take a few moments.'
                   : 'Configuring Licensing Service. This may take a few moments.'}
+              errorLabel="Configuration failed"
             />
           )}
           {step === STEP_PROGRESS && configuration.systemCredentials && (
@@ -364,7 +366,13 @@ export default function ConfigureScreen({ onPrevious }) {
             {step === STEP_LICENSING_SELECT && (
               <button className="btn btn-primary" onClick={startConfiguration} disabled={!canConfigureLicensing}>Configure Licensing Service</button>
             )}
-            {step === STEP_PROGRESS && configuration.progress === 100 && !configuration.error && (
+            {step === STEP_PROGRESS && !hasStartedConfiguration && (configuration.failed || configuration.error) && (
+              <>
+                <button className="btn btn-secondary" onClick={returnToOptionsStep}>Back</button>
+                <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp({ reason: 'Configuration failed and the installer was closed by the user.', level: 'WARN', logTarget: 'configure' })}>Close</button>
+              </>
+            )}
+            {step === STEP_PROGRESS && configuration.progress === 100 && !configuration.failed && !configuration.error && (
               <>
                 <button className="btn btn-secondary" onClick={returnToOptionsStep}>Next</button>
                 <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp({ reason: 'Configuration finished and the installer was closed by the user.', level: 'INFO', logTarget: 'configure' })}>Finish</button>

@@ -269,6 +269,7 @@ async function removeDocbaseFromConfig(docbaseName) {
 module.exports = {
   getServerVersion,
   getInstallBase,
+  getInstallLocationPointerPath,
   getInstallRoot,
   setInstallBase,
   getConfigPath,

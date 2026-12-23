@@ -8,9 +8,10 @@ function loginApiPlugin() {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const route = request.url?.split('?')[0]
-        const isCrud = /^\/api\/(users|groups|licenses)(\/[^/]+)?$/.test(route || '')
+        const syncMatch = /^\/api\/licenses\/(?:([^/]+)\/)?sync$/.exec(route || '')
+        const isCrud = !syncMatch && /^\/api\/(users|groups|licenses)(\/[^/]+)?$/.test(route || '')
         const isConsole = route === '/api/console'
-        if (!['/api/docbases', '/api/login', '/api/directory', '/api/session', '/api/logout'].includes(route) && !isCrud && !isConsole) return next()
+        if (!['/api/docbases', '/api/login', '/api/directory', '/api/session', '/api/logout'].includes(route) && !isCrud && !isConsole && !syncMatch) return next()
         response.setHeader('Content-Type', isConsole ? 'text/plain; charset=utf-8' : 'application/json')
         response.setHeader('Cache-Control', 'no-store')
         try {
@@ -50,6 +51,10 @@ function loginApiPlugin() {
           }
           if (route === '/api/session' && request.method === 'GET') {
             return response.end(JSON.stringify(await client.api.checkSession()))
+          }
+          if (syncMatch) {
+            const objectId = syncMatch[1] ? decodeURIComponent(syncMatch[1]) : null
+            return response.end(JSON.stringify(await client.api.syncLicenses(objectId)))
           }
           if (isConsole) {
             let command = ''

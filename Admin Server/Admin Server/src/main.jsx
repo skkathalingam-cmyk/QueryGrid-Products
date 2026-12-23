@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ChevronRight,
   CalendarDays, CircleAlert, Eye, EyeOff, Filter, Folder, FolderOpen, Gauge, Home, KeyRound,
-  LoaderCircle, LockKeyhole, LogOut, Mail, Pencil, RefreshCw, Search, Server,
+  LoaderCircle, LockKeyhole, LogOut, Mail, Pencil, Plus, RefreshCw, RotateCw, Search, Server,
   Shield, SquareTerminal, Terminal, Trash2, UserRound, UsersRound, X } from 'lucide-react'
 import '@fontsource/ibm-plex-sans/400.css'
 import '@fontsource/ibm-plex-sans/500.css'
@@ -39,6 +39,7 @@ const api = window.electronAPI || {
     return text
   }),
   logout: () => browserRequest('logout', {}),
+  syncLicense: objectId => browserRequest(objectId ? `licenses/${encodeURIComponent(objectId)}/sync` : 'licenses/sync', {}),
 }
 
 function redactConsoleCommand(command) {
@@ -192,32 +193,62 @@ function maskAuthorizationUrl(value) {
   return String(value || '').replace(/([?&]client_secret=)[^&#]*/i, '$1[redacted]')
 }
 
-function parseLicenseCertificate(value) {
-  let certificate
-  try { certificate = JSON.parse(value) }
-  catch { throw new Error('The certificate JSON is invalid.') }
-  if (!certificate || certificate.format !== 'querygrid-license') {
-    throw new Error('The certificate is not a QueryGrid license certificate.')
-  }
-  if (typeof certificate.licenseId !== 'string' || !certificate.licenseId.trim()
-      || certificate.licenseId.trim().length > 128) {
-    throw new Error('The certificate must contain a valid licenseId.')
-  }
-  if (typeof certificate.licenseKey !== 'string' || !certificate.licenseKey.trim()
-      || certificate.licenseKey.trim().length > 64) {
-    throw new Error('The certificate must contain a licenseKey of 1 to 64 characters.')
-  }
-  const values = { externalLicenseId: certificate.licenseId.trim(), licenseKey: certificate.licenseKey.trim() }
-  if (certificate.maxCounters != null) {
-    if (!Number.isInteger(certificate.maxCounters) || certificate.maxCounters < 0
-        || certificate.maxCounters > 2147483647) {
-      throw new Error('The certificate maxCounters value must be a non-negative 32-bit integer.')
-    }
-    values.maxCounters = certificate.maxCounters
-  }
-  return values
+// Mirrors electron/license-utils.cjs; the sandboxed renderer cannot load that module directly.
+function isIncompleteAuthorizationUrl(value) {
+  return /<client_secret>|%3Cclient_secret%3E/i.test(String(value || ''))
 }
 
+function selectOptions(values = []) {
+  return values.map(value => ({ value, label: value }))
+}
+
+function createNewDefinition(kind, directory, session) {
+  const licenses = directory?.licenses || []
+  const types = directory?.types || {}
+  if (kind === 'user') return {
+    resource: usersApi,
+    title: 'New User',
+    fields: [
+      { name: 'username', label: 'User name', required: true, maxLength: 30 },
+      { name: 'login_name', label: 'Login name', required: true, maxLength: 30 },
+      { name: 'email', label: 'Email', type: 'email', required: true, maxLength: 30 },
+      { name: 'password', label: 'Password', type: 'password', required: true, hint: 'Up to 72 bytes.' },
+      { name: 'role', label: 'Role', type: 'select', required: true, placeholder: 'Select role', options: selectOptions(types.userRoles) },
+      { name: 'isActive', label: 'Active', type: 'checkbox' },
+      { name: 'licenseId', label: 'License', type: 'select', placeholder: 'No license', options: licenses.map(licenseOption) },
+    ],
+    values: { username: '', login_name: '', email: '', password: '', role: (types.userRoles || []).includes('USER') ? 'USER' : '', isActive: true, licenseId: '' },
+  }
+  if (kind === 'group') {
+    const users = directory?.users || []
+    const owner = users.find(user => user.loginName === session?.username)
+      || users.find(user => user.username === session?.username)
+    return {
+      resource: groupsApi,
+      title: 'New Group',
+      fields: [
+        { name: 'groupName', label: 'Group name', required: true },
+        { name: 'createdBy', label: 'Owner', type: 'select', placeholder: 'Signed-in user',
+          options: users.map(user => ({ value: user.objectId, label: `${user.username}${user.loginName ? ` (${user.loginName})` : ''}` })) },
+        { name: 'groupRoles', label: 'Role', type: 'select', placeholder: 'Select role', options: selectOptions(types.groupRoles) },
+        { name: 'isLocked', label: 'Locked', type: 'checkbox' },
+      ],
+      values: { groupName: '', createdBy: owner?.objectId || '', groupRoles: '', isLocked: false },
+    }
+  }
+  const today = localDateInputValue()
+  return {
+    resource: licensesApi,
+    title: 'New License',
+    fields: [
+      { name: 'licenseName', label: 'License name', required: true },
+      { name: 'licenseType', label: 'Type', type: 'select', placeholder: 'Select license type', options: selectOptions(types.licenseTypes) },
+      { name: 'licenseDuration', label: 'Duration (days)', type: 'number', min: 1, step: 1, required: true },
+      { name: 'licenseExpiration', label: 'Expiration', type: 'date', required: true },
+    ],
+    values: { licenseName: '', licenseType: '', licenseDuration: '365', licenseExpiration: addDaysToDateInput(today, 365) },
+  }
+}
 function createEditDefinition(entry, licenses = [], types = {}) {
   if (entry.kind === 'user') return {
     resource: usersApi,
@@ -324,9 +355,9 @@ function DirectoryActionDialog({ dialog, busy, error, onClose, onSubmit, onSaveC
   const [initialValues] = useState(() => Object.fromEntries(Object.entries(dialog.values || {})
     .map(([name, value]) => [name, Array.isArray(value) ? [...value] : value])))
   useEffect(() => { firstControl.current?.focus() }, [])
-  const isEdit = dialog.type === 'edit' || dialog.type === 'consolidate' || dialog.type === 'members'
+  const isEdit = ['edit', 'consolidate', 'members', 'create'].includes(dialog.type)
   const isDelete = dialog.type === 'delete'
-  const hasChanges = isEdit && dialog.fields.some(field => {
+  const hasChanges = dialog.type === 'create' || isEdit && dialog.fields.some(field => {
     const current = dialog.values[field.name]
     const initial = initialValues[field.name]
     return Array.isArray(current) && Array.isArray(initial)
@@ -347,13 +378,13 @@ function DirectoryActionDialog({ dialog, busy, error, onClose, onSubmit, onSaveC
             if (field.type === 'select' || field.type === 'multiselect') {
               const selectedOption = field.options.find(option => option.value === dialog.values[field.name])
               const licenseInactive = field.name === 'licenseId' && selectedOption && (!selectedOption.keyStored || selectedOption.expired)
-              return <label className="directory-edit-field" key={field.name}>{field.label}<select ref={index === 0 ? firstControl : undefined} multiple={field.type === 'multiselect'} value={dialog.values[field.name] ?? (field.type === 'multiselect' ? [] : '')} onChange={event => onValueChange(field.name, field.type === 'multiselect' ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}>{field.type === 'select' && field.placeholder && <option value="">{field.placeholder}</option>}{field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{licenseInactive && <small className="license-key-warning" role="status">License doesn&apos;t have an active key.</small>}{field.hint && <small>{field.hint}</small>}</label>
+              return <label className="directory-edit-field" key={field.name}>{field.label}<select ref={index === 0 ? firstControl : undefined} multiple={field.type === 'multiselect'} required={field.required} value={dialog.values[field.name] ?? (field.type === 'multiselect' ? [] : '')} onChange={event => onValueChange(field.name, field.type === 'multiselect' ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}>{field.type === 'select' && field.placeholder && <option value="">{field.placeholder}</option>}{field.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>{licenseInactive && <small className="license-key-warning" role="status">License doesn&apos;t have an active key.</small>}{field.hint && <small>{field.hint}</small>}</label>
             }
             return <label className="directory-edit-field" key={field.name}>
               <span className="directory-edit-field-label">{field.type === 'date' && <CalendarDays size={13} aria-hidden="true" />}{field.label}</span>
               <input ref={index === 0 ? firstControl : undefined} type={field.type || 'text'} value={dialog.values[field.name] ?? ''}
                 min={field.type === 'date' ? minimumExpirationDateInputValue(dialog.values[field.name]) : field.min}
-                step={field.step} required={field.required}
+                step={field.step} required={field.required} maxLength={field.maxLength}
                 onChange={event => onValueChange(field.name, event.target.value)}
                 autoComplete={field.type === 'password' ? 'new-password' : 'off'} />
               {field.hint && <small>{field.hint}</small>}
@@ -361,14 +392,14 @@ function DirectoryActionDialog({ dialog, busy, error, onClose, onSubmit, onSaveC
           })}
         </div>}
         {error && <div className="directory-action-error" role="alert"><CircleAlert size={15} />{error}</div>}
-        <footer><button type="button" className="close-prompt-no" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="close-prompt-yes" disabled={busy || !hasChanges}>{busy ? 'Saving…' : 'Save changes'}</button></footer>
+        <footer><button type="button" className="close-prompt-no" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="close-prompt-yes" disabled={busy || !hasChanges}>{dialog.type === 'create' ? (busy ? 'Creating…' : 'Create') : busy ? 'Saving…' : 'Save changes'}</button></footer>
       </form> : isDelete ? <>
         <p className="directory-action-copy">Delete <strong>{dialog.entry.displayName}</strong>? This action cannot be undone.</p>
         {error && <div className="directory-action-error" role="alert"><CircleAlert size={15} />{error}</div>}
         <footer><button type="button" className="close-prompt-no" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="directory-delete-confirm" onClick={onSubmit} disabled={busy}><Trash2 size={15} />{busy ? 'Deleting…' : 'Delete'}</button></footer>
       </> : dialog.type === 'list' ? <>
         <p className="directory-action-copy">{dialog.description}</p>
-        {dialog.items.length ? <ul className="directory-action-list">{dialog.items.map((item, index) => <li key={item.id || item.primary || index}><strong>{item.primary}</strong>{item.secondary && <span>{item.secondary}</span>}</li>)}</ul> : <p className="directory-action-empty">{dialog.emptyMessage}</p>}
+        {dialog.items.length ? <ul className="directory-action-list">{dialog.items.map((item, index) => <li key={item.id || item.primary || index}><strong>{item.primary}{item.detail && <small className="directory-action-detail">{item.detail}</small>}</strong>{item.secondary && <span className={item.tone ? `directory-action-status ${item.tone}` : undefined}>{item.secondary}</span>}</li>)}</ul> : <p className="directory-action-empty">{dialog.emptyMessage}</p>}
         <footer><button type="button" className="close-prompt-yes" onClick={onClose}>Done</button></footer>
       </> : dialog.type === 'certificate' ? <form onSubmit={onSubmit}>
         <div className="certificate-fields">
@@ -376,6 +407,11 @@ function DirectoryActionDialog({ dialog, busy, error, onClose, onSubmit, onSaveC
             <input ref={firstControl} type="url" value={dialog.values.authorizationUrl} required maxLength={4096}
               onChange={event => onValueChange('authorizationUrl', event.target.value)} autoComplete="off" />
           </label>
+          {isIncompleteAuthorizationUrl(dialog.values.authorizationUrl) && <label className="directory-edit-field">Client secret
+            <input type="password" value={dialog.values.clientSecret} required maxLength={1024}
+              onChange={event => onValueChange('clientSecret', event.target.value)} autoComplete="off" spellCheck="false" />
+            <small className="license-key-warning" role="status">This authorization URL contains the &lt;client_secret&gt; placeholder. Enter the client secret issued by the Licensing Service; the completed URL is saved with the certificate.</small>
+          </label>}
           <label className="directory-edit-field">Certificate JSON
             <textarea value={dialog.values.certificateJson} readOnly rows={10} spellCheck="false" aria-label="Returned certificate JSON" />
           </label>
@@ -384,7 +420,8 @@ function DirectoryActionDialog({ dialog, busy, error, onClose, onSubmit, onSaveC
         <footer>
           <button type="button" className="close-prompt-no" onClick={onClose} disabled={busy}>Cancel</button>
           {dialog.values.certificateJson && <button type="button" className="close-prompt-yes" onClick={onSaveCertificate} disabled={busy}>{busy ? 'Saving…' : 'Save Certificate'}</button>}
-          <button type="submit" className="close-prompt-yes" disabled={busy || !dialog.values.authorizationUrl.trim()}>{busy ? 'Getting…' : dialog.values.certificateJson ? 'Get Again' : 'Get Certificate'}</button>
+          <button type="submit" className="close-prompt-yes" disabled={busy || !dialog.values.authorizationUrl.trim()
+            || (isIncompleteAuthorizationUrl(dialog.values.authorizationUrl) && !dialog.values.clientSecret.trim())}>{busy ? 'Getting…' : dialog.values.certificateJson ? 'Get Again' : 'Get Certificate'}</button>
         </footer>
       </form> : <>
         <p className="directory-action-copy">{dialog.message}</p>
@@ -405,6 +442,7 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
   const [actionDialog, setActionDialog] = useState(null)
   const [actionBusy, setActionBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [newMenu, setNewMenu] = useState(null)
   const contextMenuRef = useRef(null)
   const allEntries = [
     ...(directory?.groups || []).map(group => ({ ...group, kind: 'group', displayName: group.name })),
@@ -453,7 +491,7 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
   function showContextMenu(event, entry) {
     event.preventDefault()
     const menuWidth = 244
-    const menuHeight = entry.kind === 'license' ? 210 : 190
+    const menuHeight = entry.kind === 'license' ? 250 : 190
     const submenuSide = window.innerWidth - event.clientX < 470 ? 'left' : 'right'
     setSelection(`${entry.kind}:${entry.objectId}`)
     setLicenseSubmenuOpen(false)
@@ -519,7 +557,9 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
       if (result == null) return
       await onRefresh()
       setActionDialog({ type: 'notice', title: 'License Key Added', entry,
-        message: 'The key from the selected license file was saved to this license record.' })
+        message: result.authorizationIncomplete
+          ? 'The key from the selected license file was saved. Its authorization URL still contains the <client_secret> placeholder, so use Get License Certificate and enter the client secret to enable synchronization.'
+          : 'The key from the selected license file was saved to this license record.' })
     } catch (failure) {
       setActionDialog({ type: 'notice', title: 'License Key Import Failed', entry, message: failure.message })
     } finally {
@@ -532,7 +572,7 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
     setLicenseKeySubmenuOpen(false)
     setActionError('')
     setActionDialog({ type: 'certificate', title: 'Get License Certificate', entry,
-      values: { authorizationUrl: entry.authorizationUrl || '', certificateJson: '' } })
+      values: { authorizationUrl: entry.authorizationUrl || '', clientSecret: '', certificateJson: '', fetchedAuthorizationUrl: '' } })
   }
 
   async function saveFetchedCertificate() {
@@ -540,11 +580,12 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
     setActionBusy(true)
     setActionError('')
     try {
-      const values = {
-        ...parseLicenseCertificate(actionDialog.values.certificateJson),
-        licenseAuthURL: actionDialog.values.authorizationUrl.trim(),
+      if (!window.electronAPI?.saveLicenseCertificate) {
+        throw new Error('Certificate retrieval is available in the Windows desktop application.')
       }
-      await licensesApi.update(actionDialog.entry.objectId, values)
+      await window.electronAPI.saveLicenseCertificate({ objectId: actionDialog.entry.objectId,
+        certificateJson: actionDialog.values.certificateJson,
+        authorizationUrl: actionDialog.values.fetchedAuthorizationUrl })
       await onRefresh()
       setActionDialog({ type: 'notice', title: 'Certificate Saved', entry: actionDialog.entry,
         message: 'The fetched certificate was saved to this license.' })
@@ -555,11 +596,55 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
     }
   }
 
+  async function syncLicenses(entry) {
+    setContextMenu(null)
+    setLicenseKeySubmenuOpen(false)
+    setNewMenu(null)
+    if (actionBusy) return
+    const title = entry ? 'Sync with Licensing Service' : 'Sync All Licenses'
+    const dialogEntry = entry || { kind: 'license', displayName: 'All licenses' }
+    if (!api.syncLicense) {
+      setActionDialog({ type: 'notice', title, entry: dialogEntry, message: 'License synchronization is not available.' })
+      return
+    }
+    setActionBusy(true)
+    setActionDialog({ type: 'notice', title, entry: dialogEntry, message: 'Contacting the Licensing Service…' })
+    try {
+      const response = await api.syncLicense(entry ? entry.objectId : null)
+      const results = Array.isArray(response) ? response : [response].filter(Boolean)
+      const names = new Map((directory?.licenses || []).map(license => [license.objectId, license.name]))
+      await onRefresh()
+      setActionDialog({ type: 'list', title, entry: dialogEntry,
+        description: entry ? `Licensing Service result for ${entry.displayName}.`
+          : `${results.length} license${results.length === 1 ? '' : 's'} with an authorization URL ${results.length === 1 ? 'was' : 'were'} checked.`,
+        items: results.map((result, index) => ({ id: result?.objectId || String(index),
+          primary: result?.license?.licenseName || names.get(result?.objectId) || result?.objectId || 'License',
+          detail: result?.message || '', secondary: String(result?.status || 'UNKNOWN'),
+          tone: ({ VALID: 'success', EXPIRED: 'error', REVOKED: 'error', UNREACHABLE: 'warning', SKIPPED: 'muted' })[result?.status] })),
+        emptyMessage: 'No licenses have an authorization URL to synchronize.' })
+    } catch (failure) {
+      setActionDialog({ type: 'notice', title: 'License Sync Failed', entry: dialogEntry,
+        message: failure.response?.data?.error || failure.message || 'Unable to synchronize licenses.' })
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  function openNewDialog(kind) {
+    setNewMenu(null)
+    setContextMenu(null)
+    setActionError('')
+    setActionDialog({ type: 'create', entry: { kind }, ...createNewDefinition(kind, directory, session) })
+  }
+
   function updateActionValue(name, value) {
     setActionDialog(previous => {
       if (!previous) return previous
       const values = { ...previous.values, [name]: value }
-      if (previous.entry.kind === 'license' && name === 'licenseDuration') {
+      if (previous.type === 'certificate' && (name === 'authorizationUrl' || name === 'clientSecret')) {
+        values.certificateJson = ''
+        values.fetchedAuthorizationUrl = ''
+      } else if (previous.entry.kind === 'license' && name === 'licenseDuration') {
         const days = Number(value)
         if (value !== '' && Number.isSafeInteger(days) && days > 0) {
           values.licenseExpiration = addDaysToDateInput(localDateInputValue(), days)
@@ -582,11 +667,29 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
         if (!window.electronAPI?.getLicenseCertificate) {
           throw new Error('Certificate retrieval is available in the Windows desktop application.')
         }
-        const certificateJson = await window.electronAPI.getLicenseCertificate(actionDialog.values.authorizationUrl)
-        setActionDialog(previous => ({ ...previous, values: { ...previous.values, certificateJson } }))
+        const result = await window.electronAPI.getLicenseCertificate({ authorizationUrl: actionDialog.values.authorizationUrl,
+          clientSecret: isIncompleteAuthorizationUrl(actionDialog.values.authorizationUrl) ? actionDialog.values.clientSecret : undefined })
+        setActionDialog(previous => ({ ...previous, values: { ...previous.values,
+          certificateJson: result.certificateJson, fetchedAuthorizationUrl: result.authorizationUrl } }))
         return
       }
       const resource = actionDialog.resource
+      if (actionDialog.type === 'create') {
+        const values = Object.fromEntries(actionDialog.fields
+          .filter(field => field.type === 'checkbox' || String(actionDialog.values[field.name] ?? '').trim())
+          .map(field => [field.name, field.type === 'checkbox' ? Boolean(actionDialog.values[field.name])
+            : String(actionDialog.values[field.name]).trim()]))
+        if (actionDialog.entry.kind === 'user') values.password = actionDialog.values.password
+        if (actionDialog.entry.kind === 'license') {
+          values.licenseDuration = Number(values.licenseDuration)
+          values.licenseExpiration = expirationValueFromDateInput(values.licenseExpiration)
+        }
+        const created = await resource.create(values)
+        await onRefresh()
+        if (created?.data?.objectId) setSelection(`${actionDialog.entry.kind}:${created.data.objectId}`)
+        setActionDialog(null)
+        return
+      }
       if (actionDialog.type === 'edit' || actionDialog.type === 'consolidate' || actionDialog.type === 'members') {
         const values = Object.fromEntries(actionDialog.fields
           .filter(field => !field.optional || String(actionDialog.values[field.name] ?? '').trim())
@@ -657,7 +760,19 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
         <section className="directory-content" aria-label={label}>
           <div className="directory-toolbar">
             <div><h1>{label}</h1><p>{entries.length} {entries.length === 1 ? 'item' : 'items'}</p></div>
-            <button className="toolbar-button" onClick={onRefresh} disabled={loading} title="Refresh directory" aria-label="Refresh directory"><RefreshCw size={17} className={loading ? 'spin' : ''} /></button>
+            <div className="directory-toolbar-actions">
+              {view === 'licenses' && !openedEntry && <button className="toolbar-button" onClick={() => void syncLicenses(null)} disabled={loading || actionBusy} title="Sync all licenses with the Licensing Service" aria-label="Sync all licenses"><RotateCw size={17} className={actionBusy ? 'spin' : ''} /></button>}
+              {!openedEntry && <button className="toolbar-button" disabled={loading || !directory}
+                onClick={event => {
+                  if (view !== 'all') { openNewDialog(({ groups: 'group', users: 'user', licenses: 'license' })[view]); return }
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  setNewMenu({ x: Math.max(8, Math.min(bounds.right - 244, window.innerWidth - 252)), y: bounds.bottom + 4 })
+                }}
+                title={view === 'all' ? 'New user, group, or license' : `New ${({ groups: 'Group', users: 'User', licenses: 'License' })[view]}`}
+                aria-label={view === 'all' ? 'New item' : `New ${({ groups: 'group', users: 'user', licenses: 'license' })[view]}`}
+                aria-haspopup={view === 'all' ? 'menu' : undefined}><Plus size={18} /></button>}
+              <button className="toolbar-button" onClick={onRefresh} disabled={loading} title="Refresh directory" aria-label="Refresh directory"><RefreshCw size={17} className={loading ? 'spin' : ''} /></button>
+            </div>
           </div>
           {error && <div className="directory-error" role="alert"><CircleAlert size={16} /><span>{error}</span><button onClick={onRefresh}>Retry</button></div>}
           <div className="directory-columns"><span>Name</span><span>Type</span><span>Role</span><span>Status</span></div>
@@ -747,9 +862,19 @@ function ExplorerHome({ session, directory, loading, error, onRefresh, onSignOut
                 <button role="menuitem" onClick={() => { const entry = contextMenu.entry; setContextMenu(null); setLicenseKeySubmenuOpen(false); void importLicenseKey(entry) }}><KeyRound size={15} /><span>Import License File</span></button>
               </div>}
             </div>
+            <button role="menuitem" onClick={() => void syncLicenses(contextMenu.entry)} disabled={actionBusy}><RotateCw size={15} /><span>Sync with Licensing Service</span></button>
           </>}
           <div className="directory-context-separator" />
           <button role="menuitem" className="directory-context-delete" onClick={() => runContextAction('delete', contextMenu.entry)}><Trash2 size={15} /><span>Delete</span></button>
+        </div>
+      </div>}
+      {newMenu && <div className="directory-context-layer" onMouseDown={() => setNewMenu(null)}>
+        <div className="directory-context-menu" role="menu" aria-label="New item" style={{ left: newMenu.x, top: newMenu.y }}
+          onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}
+          onKeyDown={event => { if (event.key === 'Escape') setNewMenu(null) }}>
+          <button role="menuitem" autoFocus onClick={() => openNewDialog('user')}><UserRound size={15} /><span>New User</span></button>
+          <button role="menuitem" onClick={() => openNewDialog('group')}><Folder size={15} /><span>New Group</span></button>
+          <button role="menuitem" onClick={() => openNewDialog('license')}><KeyRound size={15} /><span>New License</span></button>
         </div>
       </div>}
       {actionDialog && <DirectoryActionDialog dialog={actionDialog} busy={actionBusy} error={actionError}

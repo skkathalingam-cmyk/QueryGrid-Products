@@ -9,15 +9,17 @@ export default function OneTimeSecretModal({ issuance, onClose, onToast }) {
     return () => window.removeEventListener('keydown', keydown);
   }, [onClose]);
   if (!issuance) return null;
-  const { client, clientSecret, partitionId, regenerated } = issuance;
+  const { client, clientSecret, partitionId, partition, regenerated } = issuance;
   const usesClientSecret = client.keyStandard === 'FLOATING';
   const authUrl = client.keyStandard === 'FLOATING'
     ? qglsApi.getCertificate(partitionId, client.id, clientSecret)
     : '';
   async function download() {
     try {
-      await downloadLicFile(client, partitionId);
-      onToast('License downloaded', 'querygrid-license.lic saved.', 'success');
+      await downloadLicFile(client, { ...partition, id: partitionId }, usesClientSecret ? clientSecret : undefined);
+      onToast('License downloaded', usesClientSecret
+        ? 'querygrid-license.lic saved with the client secret embedded. Store it securely.'
+        : 'querygrid-license.lic saved.', 'success');
     } catch (error) {
       onToast('Download failed', error.message, 'error');
     }
@@ -50,10 +52,11 @@ export default function OneTimeSecretModal({ issuance, onClose, onToast }) {
           {authUrl && <div className="credential-auth-url">
             <div className="credential-url-heading"><strong>FLOATING Certificate Authorization URL</strong><span>Contains secret</span></div>
             <p>The client uses this URL to fetch its <code>querygrid-license.lic</code> JSON certificate. Because this URL embeds the <code>client_secret</code> query parameter, treat it as sensitive and share only through a secure channel.</p>
+            <p><strong>Download .lic</strong> below saves a license file whose <code>authorizationUrl</code> already contains this client secret, so it can be imported without entering the secret again. Protect that file like the secret itself; licenses downloaded later contain a <code>&lt;client_secret&gt;</code> placeholder instead.</p>
             <CopyableCode value={authUrl} label="FLOATING authorization URL" onToast={onToast} buttonText="Copy URL" />
           </div>}
           <div className="onetime-footer">
-            <button className="btn btn-secondary" type="button" onClick={download}>↓ <span>Download querygrid-license.lic</span></button>
+            <button className="btn btn-secondary" type="button" onClick={download}>↓ <span>{usesClientSecret ? 'Download .lic (includes secret)' : 'Download querygrid-license.lic'}</span></button>
             <button className="btn btn-primary" type="button" onClick={onClose}>{usesClientSecret ? 'I have stored the client secret' : 'Done'}</button>
           </div>
         </div>

@@ -61,6 +61,7 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
       progress: update.progress,
       status: update.status,
       logs: update.log ? [...current.logs, update.log] : current.logs,
+      failed: current.failed || Boolean(update.failed),
     }))
   }), [])
 
@@ -115,7 +116,7 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
     }
 
     if (!result.success) {
-      setExecution((current) => ({ ...current, error: result.message, status: '' }))
+      setExecution((current) => ({ ...current, progress: 100, failed: true, error: result.message, status: '' }))
       return
     }
     setExecution((current) => ({ ...current, progress: 100, success: true }))
@@ -250,9 +251,9 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
             <section className="setup-section installation-progress-section">
               <p className="welcome-instruction">Applying the Admin Server configuration for <strong>{selectedDocbaseName}</strong>.</p>
               <div className="installation-progress-track">
-                <div className="installation-progress-fill" style={{ width: `${execution.progress}%` }} />
+                <div className={`installation-progress-fill${execution.failed ? ' installation-progress-fill-error' : ''}`} style={{ width: `${execution.progress}%` }} />
               </div>
-              <p className="installation-progress-percent">{execution.progress}%</p>
+              <p className="installation-progress-percent">{execution.failed ? `${execution.progress}% - Failed` : `${execution.progress}%`}</p>
               <div className="installation-log">
                 {execution.logs.map((log, index) => <p key={`${log}-${index}`}>{log}</p>)}
                 {execution.status && <p className="installation-log-current">{execution.status}</p>}
@@ -272,7 +273,7 @@ export default function ConfiguratorScreen({ credentials, onPrevious }) {
             {step === 'select' && selectedDocbase && !selectedHasAdminServer && <button className="btn btn-primary" onClick={() => setStep('package')}>Next</button>}
             {step === 'package' && <button className="btn btn-secondary" onClick={() => setStep('select')}>Previous</button>}
             {step === 'package' && <button className="btn btn-primary" disabled={!adminPackage} onClick={() => runOperation('install')}>Install</button>}
-            {step === 'execution' && execution.success && <button className="btn btn-secondary" disabled={isPreparingNext} onClick={configureMore}>{isPreparingNext ? 'Refreshing...' : 'Configure More'}</button>}
+            {step === 'execution' && (execution.success || execution.failed) && <button className="btn btn-secondary" disabled={isPreparingNext} onClick={configureMore}>{isPreparingNext ? 'Refreshing...' : 'Configure More'}</button>}
             {step === 'execution' && execution.success && <button className="btn btn-primary" disabled={isPreparingNext} onClick={() => window.electronAPI.closeApp(true)}>Finish</button>}
           </div>
         </div>

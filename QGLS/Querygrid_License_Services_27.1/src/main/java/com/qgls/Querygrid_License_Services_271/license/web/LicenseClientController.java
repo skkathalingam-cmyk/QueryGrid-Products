@@ -33,11 +33,13 @@ public class LicenseClientController {
 	/**
 	 * Floating-license authorization URL:
 	 * {@code GET /qg-ls/licenses/{partitionId}/getcertificate?client_id=..&client_secret=..}.
-	 * Returns the certificate in {@code .lic} format.
+	 * Returns the certificate in {@code .lic} format; 401 for invalid (or missing) client
+	 * credentials, 403 when the partition is expired or not yet active.
 	 */
 	@GetMapping("/getcertificate")
 	public ResponseEntity<String> getCertificate(@PathVariable String partitionId,
-			@RequestParam("client_id") String clientId, @RequestParam("client_secret") String clientSecret) {
+			@RequestParam(name = "client_id", required = false) String clientId,
+			@RequestParam(name = "client_secret", required = false) String clientSecret) {
 		String serviceBaseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
 		return LicenseResponses.json(
 				this.licenseService.authorizeCertificate(partitionId, clientId, clientSecret, serviceBaseUrl));

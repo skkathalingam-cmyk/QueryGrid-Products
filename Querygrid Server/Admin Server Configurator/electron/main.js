@@ -18,6 +18,11 @@ function sendProgress(progress, status, log) {
   mainWindow?.webContents.send('configuration-progress', { progress, status, log })
 }
 
+// Terminal progress event so the renderer shows a finished-with-error state instead of a bar stuck below 100%.
+function sendFailureProgress(status, log) {
+  mainWindow?.webContents.send('configuration-progress', { progress: 100, status, log, failed: true })
+}
+
 function registerIpcHandlers() {
   ipcMain.handle('get-database-configuration', async () => getDatabaseConfiguration())
   ipcMain.handle('test-database-connection', async (_event, credentials) => testDatabaseConnection(credentials))
@@ -34,6 +39,7 @@ function registerIpcHandlers() {
     try {
       return await installAdminServer(details.zipPath, details.docbaseName, sendProgress)
     } catch (error) {
+      sendFailureProgress('Admin Server installation failed.', error.message)
       return { success: false, message: error.message }
     }
   })
@@ -58,6 +64,7 @@ function registerIpcHandlers() {
       }
       return await uninstallAdminServer(docbaseName, sendProgress)
     } catch (error) {
+      sendFailureProgress('Admin Server removal failed.', error.message)
       return { success: false, message: error.message }
     }
   })

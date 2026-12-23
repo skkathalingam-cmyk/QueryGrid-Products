@@ -29,9 +29,13 @@ export default function DatabaseConnectionScreen({ onPrevious, onNext }) {
   const testConnection = async () => {
     setIsTesting(true)
     setResult(null)
-    const connectionResult = await window.electronAPI.testDatabaseConnection(credentials)
-    setResult(connectionResult)
-    setIsTesting(false)
+    try {
+      setResult(await window.electronAPI.testDatabaseConnection(credentials))
+    } catch (error) {
+      setResult({ success: false, message: error.message })
+    } finally {
+      setIsTesting(false)
+    }
   }
 
   return (

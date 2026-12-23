@@ -19,7 +19,7 @@ export default function InstallSetupScreen({ onPrevious }) {
   });
   const [connectionResult, setConnectionResult] = useState(null);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
-  const [installation, setInstallation] = useState({ progress: 0, status: '', logs: [], error: '' });
+  const [installation, setInstallation] = useState({ progress: 0, status: '', logs: [], error: '', failed: false });
   const [hasStartedInstallation, setHasStartedInstallation] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
@@ -43,7 +43,7 @@ export default function InstallSetupScreen({ onPrevious }) {
     if (step === 2) {
       await window.electronAPI.logInstallerEvent('INFO', `User initiated installation with MySQL host ${database.host}:${database.port} and user ${database.username}.`);
       setStep(3);
-      setInstallation({ progress: 0, status: 'Starting installation...', logs: [], error: '' });
+      setInstallation({ progress: 0, status: 'Starting installation...', logs: [], error: '', failed: false });
       setHasStartedInstallation(true);
       return;
     }
@@ -71,13 +71,14 @@ export default function InstallSetupScreen({ onPrevious }) {
         progress: update.progress,
         status: update.status,
         logs: update.log ? [...currentInstallation.logs, update.log] : currentInstallation.logs,
+        failed: currentInstallation.failed || Boolean(update.failed),
       }));
     });
 
     const startInstallation = async () => {
       const result = await window.electronAPI.installQueryGridServer({ serverPath, javaPath, database });
       if (!result.success) {
-        setInstallation((currentInstallation) => ({ ...currentInstallation, error: result.message, status: '' }));
+        setInstallation((currentInstallation) => ({ ...currentInstallation, progress: 100, failed: true, error: result.message, status: '' }));
       }
     };
 
@@ -170,7 +171,13 @@ export default function InstallSetupScreen({ onPrevious }) {
             {step < 3 && <button className="btn btn-secondary" onClick={handlePrevious}>Previous</button>}
             {step < 2 && <button className="btn btn-primary" onClick={handleNext} disabled={!canContinue}>Next</button>}
             {step === 2 && <button className="btn btn-primary" onClick={handleNext} disabled={!canContinue}>Install</button>}
-            {step === 3 && installation.progress === 100 && !installation.error && (
+            {step === 3 && (installation.failed || installation.error) && (
+              <>
+                <button className="btn btn-secondary" onClick={onPrevious}>Back to Home</button>
+                <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp({ reason: 'Installation failed and the installer was closed by the user.', level: 'WARN', logTarget: 'install' })}>Close</button>
+              </>
+            )}
+            {step === 3 && installation.progress === 100 && !installation.failed && !installation.error && (
               <>
                 <button className="btn btn-secondary" onClick={onPrevious}>Back to Home</button>
                 <button className="btn btn-primary" onClick={() => window.electronAPI.closeApp('Installation finished and the installer was closed by the user.')}>Finish</button>

@@ -81,6 +81,13 @@ public class CrudService {
         }
     }
 
+    private User currentUser() {
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        if (caller == null || !caller.isAuthenticated() || caller.getName() == null) { return null; }
+        List<User> matches = users.findForLogin(caller.getName());
+        return matches.size() == 1 ? matches.getFirst() : null;
+    }
+
     public String create(EntityModel model, String repository, Map<String, String> attributes) {
         checkScope(repository);
         guardAdministratorAccounts(model, null, attributes);
@@ -94,6 +101,9 @@ public class CrudService {
         if (objectId == null || objectId.isBlank()) { throw new IllegalArgumentException("Run create before save"); }
         new BeanWrapperImpl(entity).setPropertyValue("objectId", objectId);
         applyAttributes(model, entity, repository, attributes);
+        if (entity instanceof UserGroups group && group.getCreatedBy() == null) {
+            group.setCreatedBy(currentUser());
+        }
         if (entity instanceof LicenseRecords license) {
             synchronizeLicenseDates(license, null, null, attributes, true);
         }
@@ -434,9 +444,39 @@ public class CrudService {
         throw new IllegalArgumentException("Unsupported attribute value type");
     }
 
+    /**
+     * A license-file import / certificate save sends a non-blank {@code externalLicenseId} together with
+     * {@code licenseExpiration}. That expiration comes from the issuing server, so it is stored as-is even when it is
+     * in the past or less than one day ahead; {@code isExpired} defaults to {@code today >= licenseExpiration}
+     * (exclusive expiry) unless the request sets it explicitly. Manual edits keep the one-day-in-the-future rule.
+     */
+    static boolean isLicenseImport(Map<String, String> attributes) {
+        String externalId = attributeValue(attributes, "externalLicenseId");
+        return externalId != null && !externalId.isBlank() && hasAttribute(attributes, "licenseExpiration");
+    }
+
+    private static boolean hasAttribute(Map<String, String> attributes, String field) {
+        return attributes.keySet().stream().anyMatch(name -> field.equals(EntityModel.LICENSES.field(name)));
+    }
+
+    private static String attributeValue(Map<String, String> attributes, String field) {
+        for (Map.Entry<String, String> attribute : attributes.entrySet()) {
+            if (field.equals(EntityModel.LICENSES.field(attribute.getKey()))) { return attribute.getValue(); }
+        }
+        return null;
+    }
+
     private static void synchronizeLicenseDates(LicenseRecords license, Integer previousDuration,
                                                 String previousExpiration, Map<String, String> attributes,
                                                 boolean creating) {
+        if (isLicenseImport(attributes)) {
+            LocalDate today = LocalDate.now();
+            LocalDate expiration = parseLicenseExpiration(license.getLicenseExpiration());
+            license.setLicenseExpiration(expiration.format(LICENSE_EXPIRATION_FORMAT));
+            license.setLicenseDuration(Math.toIntExact(Math.max(1, ChronoUnit.DAYS.between(today, expiration))));
+            if (!hasAttribute(attributes, "expired")) { license.setExpired(!today.isBefore(expiration)); }
+            return;
+        }
         boolean durationChanged = attributes.containsKey("licenseDuration")
                 && (creating || !Objects.equals(previousDuration, license.getLicenseDuration()));
         boolean expirationChanged = attributes.containsKey("licenseExpiration")
@@ -471,6 +511,7 @@ public class CrudService {
     }
 
     private static LocalDate parseLicenseExpiration(String value) {
+        if (value == null) { throw new IllegalArgumentException("licenseExpiration must use dd-MM-yyyy"); }
         try {
             return LocalDate.parse(value, LICENSE_EXPIRATION_FORMAT);
         } catch (DateTimeParseException exception) {

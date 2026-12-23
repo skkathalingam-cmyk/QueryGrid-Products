@@ -186,7 +186,9 @@ public class LicenseService {
 						.buildAndExpand(clientSecret)
 						.toUriString();
 		}
-		return LicenseFile.of(client.getId(), client.getLicenseKey(), client.getAllocatedCounters(), authorizationUrl);
+		LicensePartition partition = client.getPartition();
+		return LicenseFile.of(client.getId(), client.getLicenseKey(), client.getAllocatedCounters(), partition.getId(),
+				partition.getExpiryDate(), authorizationUrl);
 	}
 
 	/** Server-side verification of a license key (required to utilize CRYPTO licenses). */

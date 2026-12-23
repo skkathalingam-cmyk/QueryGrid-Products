@@ -331,15 +331,74 @@ async function installAdminServer(zipPath, docbaseName, onProgress) {
     const jarDestination = path.join(serverappsDirectory, 'adminserver.jar')
 
     onProgress(45, 'Copying Admin Server...', `Copying adminserver.jar to ${serverappsDirectory}.`)
-    await fs.mkdir(serverappsDirectory, { recursive: true })
-    await fs.copyFile(adminServerJarPath, jarDestination)
-    await fs.rm(path.join(docbaseRoot, 'admin_server'), { recursive: true, force: true })
-    onProgress(80, 'Updating server configuration...', 'Updating qgServerInfo.json.')
-    await updateAdminServerStatus(docbaseName, 'installed')
+    await replaceAdminServerFiles({
+      docbaseRoot,
+      newJarPath: adminServerJarPath,
+      beforeCommit: async () => {
+        onProgress(80, 'Updating server configuration...', 'Updating qgServerInfo.json.')
+        await updateAdminServerStatus(docbaseName, 'installed')
+      },
+    })
     onProgress(100, 'Admin Server installation completed successfully.', `Admin Server is installed for ${docbaseName}.`)
     return { success: true, jarDestination }
   } finally {
     await fs.rm(tempDirectory, { recursive: true, force: true })
+  }
+}
+
+async function exists(targetPath) {
+  try {
+    await fs.access(targetPath)
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+// Swaps the docbase's Admin Server files (adminserver.jar and the admin_server folder) as one unit: the current
+// files are renamed to .bak, the new jar (if any) is copied in and beforeCommit runs; on success the backups are
+// deleted, on failure the new files are removed and the backups renamed back.
+async function replaceAdminServerFiles({ docbaseRoot, newJarPath, beforeCommit = async () => {}, log = console.error }) {
+  const jarPath = path.join(docbaseRoot, 'tomcat', 'serverapps', 'adminserver.jar')
+  const targets = [jarPath, path.join(docbaseRoot, 'admin_server')]
+  const backedUp = []
+
+  const restore = async () => {
+    for (const target of [...targets].reverse()) {
+      try {
+        await fs.rm(target, { recursive: true, force: true })
+        if (backedUp.includes(target)) await fs.rename(`${target}.bak`, target)
+        log(`Rollback: restored ${target}.`)
+      } catch (error) {
+        log(`Rollback step failed for ${target}: ${error.message}`)
+      }
+    }
+  }
+
+  try {
+    for (const target of targets) {
+      if (!(await exists(target))) continue
+      await fs.rm(`${target}.bak`, { recursive: true, force: true })
+      await fs.rename(target, `${target}.bak`)
+      backedUp.push(target)
+    }
+    if (newJarPath) {
+      await fs.mkdir(path.dirname(jarPath), { recursive: true })
+      await fs.copyFile(newJarPath, jarPath)
+    }
+    await beforeCommit()
+  } catch (error) {
+    await restore()
+    throw error
+  }
+
+  for (const target of backedUp) {
+    try {
+      await fs.rm(`${target}.bak`, { recursive: true, force: true })
+    } catch (error) {
+      log(`Could not delete backup ${target}.bak: ${error.message}`)
+    }
   }
 }
 
@@ -370,11 +429,16 @@ async function uninstallAdminServer(docbaseName, onProgress) {
   })
   onProgress(70, 'Admin Server objects dropped.', `Schema drop finished (${result.reason}). Output saved to ${logPath}.`)
 
+  // Reached only after a successful schema drop. Files are removed and the status updated together, so a failed
+  // status update leaves adminserver.jar in place and qgServerInfo.json still saying "installed".
   onProgress(85, 'Removing Admin Server files...', `Removing Admin Server files for ${docbaseName}.`)
-  await fs.rm(destination, { force: true })
-  await fs.rm(path.join(docbaseRoot, 'admin_server'), { recursive: true, force: true })
-  onProgress(95, 'Updating server configuration...', 'Updating qgServerInfo.json.')
-  await updateAdminServerStatus(docbaseName, 'not installed')
+  await replaceAdminServerFiles({
+    docbaseRoot,
+    beforeCommit: async () => {
+      onProgress(95, 'Updating server configuration...', 'Updating qgServerInfo.json.')
+      await updateAdminServerStatus(docbaseName, 'not installed')
+    },
+  })
   onProgress(100, 'Admin Server removal completed successfully.', `Admin Server was removed from ${docbaseName}.`)
   return { success: true }
 }
@@ -458,4 +522,5 @@ module.exports = {
   getDocbasePorts,
   buildSchemaDropArguments,
   runAdminServerSchemaDrop,
+  replaceAdminServerFiles,
 }

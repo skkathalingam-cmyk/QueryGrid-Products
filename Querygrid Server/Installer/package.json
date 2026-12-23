@@ -9,9 +9,9 @@
     "start": "concurrently \"npm run dev\" \"npm run electron-dev\"",
     "build": "vite build",
     "checksums": "node scripts/write-adminserver-checksums.cjs",
-    "dist": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder",
-    "dist:win": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
-    "dist:mac": "node scripts/write-adminserver-checksums.cjs --check && npm run build && electron-builder --mac"
+    "dist": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder",
+    "dist:win": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder --win --x64 --config.directories.output=%LOCALAPPDATA%/QueryGridInstallerBuild",
+    "dist:mac": "node scripts/write-adminserver-checksums.cjs --auto && npm run build && electron-builder --mac"
   },
   "keywords": [],
   "author": "",

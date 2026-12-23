@@ -3,7 +3,7 @@ const { writeInstallerLog, writeConfigureLog, writeUninstallLog, writeGeneralLog
 const { testMySQLConnection } = require('./database');
 const { installQueryGridServer } = require('./installation');
 const { setAllowWindowClose } = require('./appState');
-const { readServerConfig, addDocbaseToConfig, removeDocbaseFromConfig, addDocbaseToQgServerInfo, removeDocbaseFromQgServerInfo, readQgServerInfo, getServerVersion, getLicensingConfiguredDocbases, getUsedDocbasePorts } = require('./configStore');
+const { readServerConfig, readQgServerInfo, getServerVersion, getLicensingConfiguredDocbases, getUsedDocbasePorts } = require('./configStore');
 const {
   testDatabaseServerConnection,
   fetchDocbaseRecords,
@@ -18,6 +18,11 @@ let mainWindow;
 
 function setMainWindow(window) {
   mainWindow = window;
+}
+
+// Terminal progress event so the renderer shows a finished-with-error state instead of a bar stuck below 100%.
+function sendFailureProgress(event, channel, status, log) {
+  event.sender.send(channel, { progress: 100, status, log, failed: true });
 }
 
 function registerIpcHandlers() {
@@ -61,7 +66,13 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('install-querygrid-server', async (event, installationOptions) => {
-    return await installQueryGridServer(event, installationOptions);
+    const result = await installQueryGridServer(event, installationOptions);
+    if (!result.success) {
+      sendFailureProgress(event, 'installation-progress', 'Installation failed.', result.rolledBack
+        ? 'Changes made by this installation were rolled back.'
+        : `Some changes could not be rolled back; see ${result.logPath || 'the installation log'}.`);
+    }
+    return result;
   });
 
   ipcMain.handle('log-configure-event', async (_event, level, message) => {
@@ -113,13 +124,10 @@ function registerIpcHandlers() {
         throw new Error(`Port ${params.serverPort} is already used by docbase ${conflict.docbaseName} (${conflict.kind} port).`);
       }
       const { systemCredentials } = await createDocbase(event, params);
-      sendConfigurationProgress(event, 90, 'Updating configuration file...', 'Updating querygrid_server.config.properties.');
-      await addDocbaseToConfig(params.docbaseName, params.isPrimary);
-      await addDocbaseToQgServerInfo(params.docbaseName, params.serverPort);
-      await writeConfigureLog('INFO', `Updated configuration file with docbase ${params.docbaseName}${params.isPrimary ? ' as primary docbase' : ''}.`);
       sendConfigurationProgress(event, 100, 'Docbase configuration completed successfully.', `Docbase ${params.docbaseName} is ready.`);
       return { success: true, systemCredentials };
     } catch (error) {
+      sendFailureProgress(event, 'configuration-progress', 'Docbase configuration failed.', error.message);
       return { success: false, message: error.message };
     }
   });
@@ -127,13 +135,10 @@ function registerIpcHandlers() {
   ipcMain.handle('remove-docbase', async (event, params) => {
     try {
       await removeDocbase(event, params);
-      sendConfigurationProgress(event, 90, 'Updating configuration file...', 'Updating querygrid_server.config.properties.');
-      await removeDocbaseFromConfig(params.docbaseName);
-      await removeDocbaseFromQgServerInfo(params.docbaseName);
-      await writeConfigureLog('INFO', `Removed docbase ${params.docbaseName} from configuration file.`);
       sendConfigurationProgress(event, 100, 'Docbase removal completed successfully.', `Docbase ${params.docbaseName} has been removed.`);
       return { success: true };
     } catch (error) {
+      sendFailureProgress(event, 'configuration-progress', 'Docbase removal failed.', error.message);
       return { success: false, message: error.message };
     }
   });
@@ -144,6 +149,7 @@ function registerIpcHandlers() {
       sendConfigurationProgress(event, 100, 'Licensing Service configured successfully.', `Licensing Service is configured for ${params.docbaseName}.`);
       return { success: true };
     } catch (error) {
+      sendFailureProgress(event, 'configuration-progress', 'Licensing Service configuration failed.', error.message);
       return { success: false, message: error.message };
     }
   });
@@ -181,9 +187,14 @@ function registerIpcHandlers() {
         await writeUninstallLog('WARN', `Stopping applications using configured ports: ${details.replace(/\n/g, '; ')}.`);
         await stopConfiguredPortProcesses();
       }
-      return await uninstallQueryGridServer(event, database, removeCompanionApplications);
+      const result = await uninstallQueryGridServer(event, database, removeCompanionApplications);
+      if (!result.success && !result.cancelled) {
+        sendFailureProgress(event, 'uninstallation-progress', 'Uninstallation failed.', result.message);
+      }
+      return result;
     } catch (error) {
       await writeUninstallLog('ERROR', `Could not prepare applications on configured ports for uninstallation: ${error.message}`);
+      sendFailureProgress(event, 'uninstallation-progress', 'Uninstallation failed.', error.message);
       return { success: false, message: error.message };
     }
   });
