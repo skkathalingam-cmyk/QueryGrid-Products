@@ -3,14 +3,20 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULT_FILE = path.resolve(__dirname, '..', '..', 'config', 'apps.properties');
+const DEFAULT_FILE = path.resolve(__dirname, '..', 'apps.properties');
 
 // Values are taken literally (no Java-style backslash escapes) so Windows paths can be pasted as-is.
-function parseProperties(text) {
+// With `lineContinuation`, a trailing backslash joins the next line (used for long lists, not paths).
+function parseProperties(text, { lineContinuation = false } = {}) {
   const result = {};
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
     if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+    while (lineContinuation && line.endsWith('\\') && i + 1 < lines.length) {
+      line = `${line.slice(0, -1).trim()} ${lines[++i].trim()}`;
+    }
+    if (lineContinuation && line.endsWith('\\')) line = line.slice(0, -1).trim();
     const sep = line.search(/[=:]/);
     if (sep <= 0) continue;
     const key = line.slice(0, sep).trim();
@@ -36,4 +42,9 @@ function loadProperties(file = process.env.QG_APPS_PROPERTIES || DEFAULT_FILE) {
   return props;
 }
 
-module.exports = { parseProperties, loadProperties, DEFAULT_FILE };
+// Splits a comma/semicolon/whitespace separated list, dropping empty entries.
+function parseList(value) {
+  return (value || '').split(/[,;\s]+/).map((v) => v.trim()).filter(Boolean);
+}
+
+module.exports = { parseProperties, loadProperties, parseList, DEFAULT_FILE };

@@ -1,17 +1,18 @@
 'use strict';
 
-const { test: base, expect } = require('@playwright/test');
-const { getLaunchConfig, launchApp, closeApp } = require('../support/appLauncher');
+const { expect } = require('@playwright/test');
+const { test: base, createBdd } = require('playwright-bdd');
+const { getLaunchConfig, launchApp, closeApp } = require('./appLauncher');
 
-// Each Playwright project sets `product` (see playwright.config.js). Every test gets a fresh
-// application instance (`electronApp`) and its first window (`window`).
+// Each Playwright project sets `product` (see Config/playwright.config.js). Every scenario gets a
+// fresh application instance (`electronApp`) and its first window (`window`).
 const test = base.extend({
   product: [null, { option: true }],
 
   launchConfig: async ({ product }, use) => {
-    if (!product) throw new Error('No product set for this project in playwright.config.js');
+    if (!product) throw new Error('No product set for this project in Config/playwright.config.js');
     const config = getLaunchConfig(product);
-    test.skip(!config, `No application path configured for "${product}" in config/apps.properties`);
+    test.skip(!config, `No application path configured for "${product}" in Config/apps.properties`);
     await use(config);
   },
 
@@ -35,4 +36,7 @@ const test = base.extend({
   },
 });
 
-module.exports = { test, expect };
+// Step definitions in Automation/automation-steps/<product> import Given/When/Then from here.
+const { Given, When, Then, Before, After } = createBdd(test);
+
+module.exports = { test, expect, Given, When, Then, Before, After };

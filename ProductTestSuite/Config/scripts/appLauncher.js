@@ -7,7 +7,7 @@ const { loadProperties } = require('./properties');
 const { resolveShortcut, splitArgs } = require('./shortcut');
 const { getProduct } = require('./products');
 
-// Builds the launch settings for a product from config/apps.properties.
+// Builds the launch settings for a product from Config/apps.properties.
 // Returns null when the product has no path configured.
 function getLaunchConfig(productId, props = loadProperties()) {
   const product = getProduct(productId);

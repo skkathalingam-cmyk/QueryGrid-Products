@@ -2,17 +2,19 @@
   "name": "querygrid-product-test-suite",
   "version": "27.1.0",
   "private": true,
-  "description": "Playwright end-to-end tests that drive the installed QueryGrid desktop applications.",
+  "description": "Playwright + Gherkin (playwright-bdd) end-to-end tests that drive the installed QueryGrid desktop applications.",
   "scripts": {
-    "test": "playwright test",
-    "test:installer": "playwright test --project=installer",
-    "test:configurator": "playwright test --project=admin-server-configurator",
-    "test:admin-server": "playwright test --project=admin-server",
-    "test:qgls": "playwright test --project=qgls",
-    "test:client": "playwright test --project=client",
+    "test": "node Config/scripts/run.js",
+    "test:installer": "node Config/scripts/run.js --tags=@installer",
+    "test:configurator": "node Config/scripts/run.js --tags=@admin-server-configurator",
+    "test:admin-server": "node Config/scripts/run.js --tags=@admin-server",
+    "test:qgls": "node Config/scripts/run.js --tags=@qgls",
+    "test:client": "node Config/scripts/run.js --tags=@client",
+    "bddgen": "bddgen --config Config/playwright.config.js",
     "report": "playwright show-report playwright-report"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.1"
+    "@playwright/test": "^1.66.1",
+    "playwright-bdd": "^10.0.0"
   }
 }

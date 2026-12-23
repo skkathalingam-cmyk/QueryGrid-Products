@@ -1,6 +1,7 @@
 'use strict';
 
-// Products in setup order. `key` is the property prefix in config/apps.properties.
+// Products in setup order. `id` is the folder name under Automation/* and the feature tag (@<id>);
+// `key` is the property prefix in Config/apps.properties.
 const PRODUCTS = [
   { id: 'installer', key: 'installer', name: 'QueryGrid Server Installer' },
   { id: 'admin-server-configurator', key: 'adminServerConfigurator', name: 'Admin Server Configurator' },
