@@ -176,7 +176,7 @@ async function installQueryGridServer(event, installationOptions) {
   const { serverPath, javaPath, database } = installationOptions;
   const installBase = serverPath || 'C:\\QueryGrid';
   const serverVersion = getServerVersion();
-  const installRoot = path.join(installBase, 'product', serverVersion);
+  const installRoot = path.join(installBase, 'product', serverVersion, 'server');
   const installDirectory = path.join(installRoot, 'install');
   const configDirectory = path.join(installRoot, 'config');
   const logDirectory = path.join(installRoot, 'logs');

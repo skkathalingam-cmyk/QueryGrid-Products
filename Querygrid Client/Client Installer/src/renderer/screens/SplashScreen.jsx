@@ -39,7 +39,7 @@ export default function SplashScreen({ isPaused, onFinish }) {
         <img src={qgLogo} alt="QueryGrid" width="96" height="96" />
       </div>
       <h1 className="splash-title">QueryGrid Client Installer</h1>
-      {displayVersion && <p className="splash-version">v{displayVersion}</p>}
+      {displayVersion && <p className="splash-version">V{displayVersion}</p>}
       <div className="splash-progress-track">
         <div className="splash-progress-fill" style={{ width: `${progress}%` }} />
       </div>

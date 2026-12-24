@@ -22,7 +22,7 @@ function getInstallBase() {
 }
 
 function getInstallRoot() {
-  return path.join(getInstallBase(), 'product', '27.1')
+  return path.join(getInstallBase(), 'product', '27.1', 'server')
 }
 
 function getConfigPath() {

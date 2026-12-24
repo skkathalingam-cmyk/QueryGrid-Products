@@ -25,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 public class DbConfigEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
 	private static final String CONFIG_DIRECTORY = "conf";
-	private static final String CONFIG_FILE_NAME = "serverDatabaseInfo.json";
+	private static final String CONFIG_FILE_NAME = "clientDatabaseConfig.json";
 	private static final String PROPERTY_SOURCE_NAME = "externalJsonDbConfig";
 
 	private final Log logger;

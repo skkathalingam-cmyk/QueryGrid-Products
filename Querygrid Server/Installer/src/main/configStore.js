@@ -44,8 +44,9 @@ function getServerVersion() {
   return SERVER_BUNDLE_VERSION;
 }
 
+// Server files live in <base>\product\<version>\server\{config,install,logs}; the client uses the sibling client folder.
 function getInstallRoot() {
-  return path.join(getInstallBase(), 'product', getServerVersion());
+  return path.join(getInstallBase(), 'product', getServerVersion(), 'server');
 }
 
 function getConfigPath() {

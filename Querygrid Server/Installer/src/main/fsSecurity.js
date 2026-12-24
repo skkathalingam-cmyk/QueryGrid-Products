@@ -79,7 +79,7 @@ async function assertQueryGridInstallBase(installBase, serverVersion) {
   if (!installBase || !path.isAbsolute(installBase) || isDriveRoot(installBase)) {
     throw new Error(`Refusing to delete ${installBase || '(empty path)'}: it is not a dedicated QueryGrid installation folder.`);
   }
-  const marker = path.join(installBase, 'product', serverVersion, 'config', 'querygrid_server.config.properties');
+  const marker = path.join(installBase, 'product', serverVersion, 'server', 'config', 'querygrid_server.config.properties');
   try {
     await fs.access(marker);
   } catch {

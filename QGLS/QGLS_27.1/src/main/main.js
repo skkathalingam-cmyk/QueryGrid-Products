@@ -18,7 +18,7 @@ function resolveServerInfoPath() {
   } catch {
     installBase = DEFAULT_INSTALL_BASE;
   }
-  return path.join(installBase, 'product', '27.1', 'config', 'qgServerInfo.json');
+  return path.join(installBase, 'product', '27.1', 'server', 'config', 'qgServerInfo.json');
 }
 
 const defaultApiBase = (process.env.QGLS_API_BASE || 'http://127.0.0.1:8443/qg-ls').replace(/\/+$/, '');

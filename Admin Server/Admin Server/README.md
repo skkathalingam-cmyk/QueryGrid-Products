@@ -2,7 +2,7 @@
 
 ## Docbase installation status
 
-Docbases are loaded from `<install base>\product\27.1\config\qgServerInfo.json`,
+Docbases are loaded from `<install base>\product\27.1\server\config\qgServerInfo.json`,
 where the install base is read from `%ProgramData%\QueryGrid\installLocation.txt`
 (written by the Installer) and defaults to `C:\QueryGrid`. Set
 `QUERYGRID_SERVER_INFO` to point at a specific file instead.

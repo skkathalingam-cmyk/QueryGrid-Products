@@ -13,6 +13,9 @@ target/
 # Generated per release from the adminserver_win.zip being shipped (npm run checksums)
 Querygrid Server/Installer/buildResources/adminserver-checksums.json
 Querygrid Server/Installer/buildResources/adminserver_win.zip
+# Generated per release from the querygrid_client_win.zip being shipped (npm run checksums)
+Querygrid Client/Client Installer/buildResources/client-bundle-checksums.json
+Querygrid Client/Client Installer/buildResources/querygrid_client_win.zip
 
 # Logs and runtime files
 logs/

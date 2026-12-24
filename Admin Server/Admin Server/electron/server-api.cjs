@@ -16,7 +16,7 @@ function resolveServerInfoPath() {
   } catch {
     installBase = DEFAULT_INSTALL_BASE
   }
-  return path.join(installBase, 'product', SERVER_VERSION, 'config', 'qgServerInfo.json')
+  return path.join(installBase, 'product', SERVER_VERSION, 'server', 'config', 'qgServerInfo.json')
 }
 
 async function getDocbases() {

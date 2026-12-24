@@ -1,0 +1,173 @@
+{
+  "meta": { "name": "German", "nativeName": "Deutsch" },
+  "common": {
+    "back": "Zurück",
+    "next": "Weiter",
+    "continue": "Fortfahren",
+    "cancel": "Abbrechen",
+    "install": "Installieren",
+    "upgrade": "Aktualisieren",
+    "uninstall": "Deinstallieren",
+    "yes": "Ja",
+    "no": "Nein",
+    "ok": "OK",
+    "notAvailable": "Nicht verfügbar"
+  },
+  "sidebar": {
+    "subtitle": "Client-Installationsprogramm",
+    "version": "V{version}",
+    "steps": {
+      "welcome": "Willkommen & Lizenz",
+      "language": "Sprache",
+      "detection": "Erkennung",
+      "overview": "Übersicht",
+      "database": "Datenbankserver",
+      "docbases": "Docbases",
+      "components": "Komponenten",
+      "installing": "Installation",
+      "finish": "Fertigstellen",
+      "manage": "Installation verwalten"
+    }
+  },
+  "welcome": {
+    "title": "Lizenzvereinbarung",
+    "intro": "Willkommen beim Installationsprogramm für QueryGrid Client. QueryGrid Client Version {version} und die zugehörigen Komponenten werden installiert.",
+    "instruction": "Bitte lesen und akzeptieren Sie die Lizenzvereinbarung, um fortzufahren.",
+    "licenseProduct": "QueryGrid Client",
+    "licenseTitle": "Lizenzvereinbarung",
+    "licenseWelcome": "Willkommen!",
+    "licenseBody": "Diese Allgemeinen Geschäftsbedingungen regeln Ihre Nutzung von QueryGrid Client und den zugehörigen Diensten. Durch das Herunterladen, Installieren oder Verwenden der Anwendung erklären Sie sich mit diesen Bedingungen einverstanden.",
+    "accept": "Ich akzeptiere die Bedingungen der Lizenzvereinbarung.",
+    "decline": "Ich akzeptiere die Bedingungen der Lizenzvereinbarung nicht."
+  },
+  "language": {
+    "title": "Sprache der Benutzeroberfläche",
+    "heading": "Willkommen bei der Einrichtung von QueryGrid Client",
+    "prompt": "Bitte wählen Sie eine Sprache für die Benutzeroberfläche",
+    "listHeader": "Sprachen",
+    "note": "Die ausgewählte Sprache wird von diesem Installationsprogramm verwendet und als Sprache der Benutzeroberfläche von QueryGrid Client gespeichert."
+  },
+  "detection": {
+    "title": "Installationserkennung",
+    "scanning": "Dieser Computer wird nach QueryGrid-Komponenten durchsucht...",
+    "notInstalled": "QueryGrid Client ist auf diesem Computer nicht installiert. Prüfen Sie die Angaben zu QueryGrid Server unten und wählen Sie Installieren.",
+    "installed": "QueryGrid Client {version} ist auf diesem Computer installiert. Wählen Sie Aktualisieren oder Deinstallieren.",
+    "serverMissing": "Die Konfiguration von QueryGrid Server wurde unter {path} nicht gefunden. Installieren und konfigurieren Sie QueryGrid Server, bevor Sie QueryGrid Client installieren.",
+    "failed": "Erkennung fehlgeschlagen: {message}",
+    "detectAgain": "Erneut erkennen",
+    "serverSection": "QueryGrid Server",
+    "clientSection": "QueryGrid Client",
+    "serverVersion": "Serverversion",
+    "configFile": "Konfigurationsdatei",
+    "dbType": "Datenbanktyp",
+    "dbHost": "Datenbankhost",
+    "dbPort": "Datenbankport",
+    "primaryDocbase": "Primäre Docbase",
+    "configuredDocbases": "Konfigurierte Docbases",
+    "clientVersion": "Clientversion",
+    "clientHome": "Clientverzeichnis",
+    "installedDocbases": "Installierte Docbases",
+    "docbaseColumn": "Docbase",
+    "installedOnColumn": "Installiert am",
+    "languageColumn": "Sprache",
+    "componentsColumn": "Komponenten"
+  },
+  "overview": {
+    "title": "Installationsübersicht",
+    "intro": "Das Installationsprogramm richtet QueryGrid Client auf diesem Computer ein und registriert ihn für die ausgewählten Docbases.",
+    "summaryTitle": "QueryGrid Client {version}",
+    "summaryText": "Folgendes wird auf Ihrem System installiert:",
+    "itemDirectory": "Clientverzeichnis {path}",
+    "itemConfigurator": "QueryGrid Client Configurator, der den Client Server für jede Docbase installiert und konfiguriert",
+    "itemPluginExtender": "QueryGrid Plugin Extender (optional), der Fach-Plugins zur Verbesserung der SQL-Generierung hinzufügt",
+    "itemLanguagePacks": "Sprachpakete für die Benutzeroberfläche (optional)",
+    "itemProperties": "Ein Konfigurationsordner für jede ausgewählte Docbase in {path} mit dem Client-Server-Paket (bin, conf, logs, clientapps)",
+    "note": "Datenbankhost und -port werden aus der Konfiguration von QueryGrid Server gelesen. Halten Sie die Anmeldedaten des Datenbank-Superusers bereit."
+  },
+  "database": {
+    "title": "Verbindung zum Datenbankserver",
+    "intro": "Testen Sie die Verbindung zum QueryGrid-Datenbankserver mit den Anmeldedaten des Superusers.",
+    "host": "Datenbankhost",
+    "port": "Port",
+    "endpointHint": "Aus der Konfiguration von QueryGrid Server gelesen.",
+    "username": "Name des Superusers",
+    "password": "Kennwort",
+    "test": "Verbindung testen",
+    "testing": "Wird getestet...",
+    "success": "Verbindung zum Datenbankserver erfolgreich.",
+    "configuredDocbases": "Konfigurierte Docbases",
+    "noDocbases": "Auf diesem Datenbankserver sind keine konfigurierten Docbases registriert.",
+    "testRequired": "Testen Sie die Verbindung erfolgreich, um fortzufahren."
+  },
+  "docbases": {
+    "title": "Docbase-Auswahl",
+    "intro": "Das Installationsprogramm hat sich mit {host}:{port} verbunden und jede konfigurierte Docbase geprüft. Wählen Sie die Docbases aus, für die QueryGrid Client installiert werden soll.",
+    "checking": "Docbases werden geprüft...",
+    "checkAgain": "Erneut prüfen",
+    "nameColumn": "Docbase",
+    "versionColumn": "Version",
+    "roleColumn": "QueryGrid-Rolle",
+    "statusColumn": "Status",
+    "primary": "Primär",
+    "available": "Verfügbar",
+    "unavailable": "Nicht verfügbar",
+    "selectedCount": "{count} von {total} Docbases ausgewählt",
+    "selectOne": "Wählen Sie mindestens eine Docbase aus.",
+    "roles": {
+      "adminServer": "Admin Server",
+      "licensing": "Lizenzierung (QGLS)",
+      "clientServer": "Client Server",
+      "none": "Keine"
+    }
+  },
+  "components": {
+    "title": "Komponentenauswahl",
+    "intro": "Wählen Sie die zu installierenden Komponenten von QueryGrid Client aus. Sie können die Gruppe erweitern, um jede Komponente zu prüfen.",
+    "group": "Komponenten von QueryGrid Client",
+    "groupDescription": "Anwendungen und Ressourcen, die in das Client-Installationsverzeichnis kopiert werden.",
+    "configurator": "QueryGrid Client Configurator",
+    "configuratorDescription": "Installiert und konfiguriert den Client Server für jede Docbase.",
+    "pluginExtender": "QueryGrid Plugin Extender",
+    "pluginExtenderDescription": "Installiert Plugins, die der SQL-Generierung Fachwissen hinzufügen.",
+    "languagePacks": "Sprachpakete",
+    "languagePacksDescription": "Übersetzungen der Benutzeroberfläche: English, Español, Français, Deutsch.",
+    "required": "Erforderliche Komponente",
+    "expand": "Komponenten anzeigen",
+    "collapse": "Komponenten ausblenden"
+  },
+  "installing": {
+    "title": "QueryGrid Client wird installiert",
+    "inProgress": "Installation wird ausgeführt. Bitte warten...",
+    "completed": "Die Installation wurde erfolgreich abgeschlossen.",
+    "failed": "Installation fehlgeschlagen",
+    "rolledBack": "Alle Änderungen wurden rückgängig gemacht. Prüfen Sie das Protokoll, beheben Sie das Problem und versuchen Sie es erneut.",
+    "rollbackIncomplete": "Einige Änderungen konnten nicht rückgängig gemacht werden. Prüfen Sie das Installationsprotokoll.",
+    "saveLogs": "Protokoll speichern",
+    "logSaved": "Protokoll gespeichert unter {path}"
+  },
+  "finish": {
+    "title": "Installation abgeschlossen",
+    "heading": "Die Installation von QueryGrid Client ist abgeschlossen",
+    "text": "Verwenden Sie den QueryGrid Client Configurator im Installationsverzeichnis, um den Client Server für jede Docbase einzurichten.",
+    "location": "Installationsort",
+    "docbases": "Docbases",
+    "components": "Komponenten",
+    "propertiesFiles": "Konfigurationsdateien",
+    "openFolder": "Installationsordner öffnen",
+    "close": "Installationsprogramm schließen"
+  },
+  "manage": {
+    "upgradeTitle": "QueryGrid Client aktualisieren",
+    "uninstallTitle": "QueryGrid Client deinstallieren",
+    "upgradeText": "Das Aktualisieren einer vorhandenen Installation von QueryGrid Client wird in einer zukünftigen Version dieses Installationsprogramms verfügbar sein.",
+    "uninstallText": "Das Deinstallieren von QueryGrid Client wird in einer zukünftigen Version dieses Installationsprogramms verfügbar sein."
+  },
+  "dialog": {
+    "exitTitle": "Installation beenden?",
+    "exitText": "Die Installation ist nicht abgeschlossen. Wenn Sie jetzt beenden, wird QueryGrid Client nicht installiert. Möchten Sie wirklich abbrechen?",
+    "busyTitle": "Installation wird ausgeführt",
+    "busyText": "QueryGrid Client wird gerade installiert. Warten Sie, bis die Installation abgeschlossen ist, bevor Sie das Installationsprogramm schließen.",
+    "finishedTitle": "Installationsprogramm schließen?",
+    "finishedText": "QueryGrid Client wurde erfolgreich installiert. Möchten Sie das Installationsprogramm schließen?"
+  }
+}

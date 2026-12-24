@@ -26,7 +26,7 @@ const sandbox = {
   programData: () => path.join(sandbox.root(), 'ProgramData'),
   localAppData: () => path.join(sandbox.root(), 'LocalAppData'),
   installBase: () => path.join(sandbox.root(), 'QueryGrid'),
-  installRoot: () => path.join(sandbox.installBase(), 'product', SERVER_VERSION),
+  installRoot: () => path.join(sandbox.installBase(), 'product', SERVER_VERSION, 'server'),
   configFile: () => path.join(sandbox.installRoot(), 'config', 'querygrid_server.config.properties'),
   serverInfoFile: () => path.join(sandbox.installRoot(), 'config', 'qgServerInfo.json'),
 };
